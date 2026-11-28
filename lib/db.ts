@@ -112,7 +112,11 @@ async function open(): Promise<Db> {
 const holder = globalThis as unknown as { __noorDb?: Promise<Db> };
 
 export function getDb(): Promise<Db> {
-  holder.__noorDb ??= open();
+  // A failed first connection is not kept: the next request tries again, so the site recovers once the database is back.
+  holder.__noorDb ??= open().catch((e) => {
+    holder.__noorDb = undefined;
+    throw e;
+  });
   return holder.__noorDb;
 }
 

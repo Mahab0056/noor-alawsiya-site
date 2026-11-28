@@ -1,12 +1,13 @@
 import { connection } from 'next/server';
 import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
+import { orFallback } from '@/lib/fallback';
 import { galleryImageUrl, listGallery } from '@/lib/gallery';
 
-/** «معرض الصور» on the home page. Read per request, and absent while the gallery is empty. */
+/** «معرض الصور» on the home page. Read per request, and absent while the gallery is empty or cannot be read. */
 export async function HomeGallery() {
   await connection();
-  const images = await listGallery(await getDb());
+  const images = await orFallback('the gallery', async () => listGallery(await getDb()), () => []);
   if (images.length === 0) return null;
   return (
     <section className="sec" style={{ paddingBottom: 0 }}>
