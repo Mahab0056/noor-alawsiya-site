@@ -378,12 +378,13 @@ export const shouldAutoSubmit = (s: { left: number | null; sawTimeLeft: boolean;
   s.left !== null && s.left <= 0 && !s.busy && (s.sawTimeLeft || s.hasAnswers);
 
 /**
- * The correct answers are shown only when nobody can still sit the exam with them in hand: after the closing time,
- * or, with no closing time, once the form is closed and no attempt is still running.
+ * The correct answers are shown only when nobody can still sit the exam with them in hand: after the closing time
+ * plus the hand-in grace with no attempt still running (an admin may move the closing time earlier while students
+ * are answering), or, with no closing time, once the form is closed and no attempt is still running.
  */
 export function answersRevealed(f: { showAnswers: boolean; isOpen: boolean; closesAt: Date | null }, running: number, now = new Date()) {
   if (!f.showAnswers) return false;
-  if (f.closesAt) return now >= f.closesAt;
+  if (f.closesAt) return now.getTime() >= f.closesAt.getTime() + GRACE_MS && running === 0;
   return !f.isOpen && running === 0;
 }
 

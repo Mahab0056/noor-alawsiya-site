@@ -51,7 +51,7 @@ async function seedDemo() {
   if (Number(n) > 0) return console.log('demo: students already present, skipped');
 
   // Migration 0007 copies the school's courses with registration closed; the demo opens it on the running ones.
-  await db.query(`update courses set registration_open = true where status = 'open'`);
+  await db.query(`update courses set registration_open = true, published = visible where status = 'open'`);
   const courses = await listOpenCourses(db);
   const questions = await listQuestions(db);
   const [level, before, where, days] = questions;

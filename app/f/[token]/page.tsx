@@ -6,7 +6,7 @@ import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { FormRunner } from '@/components/forms/FormRunner';
 import { Logo } from '@/components/SiteChrome';
-import { CONTACT } from '@/lib/data';
+import { loadContact } from '@/lib/site';
 import { getDb } from '@/lib/db';
 import { ATTEMPT_COOKIE, findAttempt, getPublicForm, resultOfResponse, toRunnerForm } from '@/lib/form-public';
 import { FORM_KIND_LABEL, formatDateTime } from '@/lib/forms-rules';
@@ -76,6 +76,7 @@ async function Runner({ params }: Pick<PageProps<'/f/[token]'>, 'params'>) {
         : form.status === 'ended' && form.closesAt
           ? `انتهى موعد الإجابة في ${formatDateTime(form.closesAt)}. شكراً لاهتمامك.`
           : 'هذا النموذج لا يستقبل إجابات الآن.';
+    const contact = await loadContact();
     return (
       <div className="card fp-msg">
         <span className="tag">{FORM_KIND_LABEL[form.kind]}</span>
@@ -83,7 +84,7 @@ async function Runner({ params }: Pick<PageProps<'/f/[token]'>, 'params'>) {
         <p>{text}</p>
         <p className="mute">
           للاستفسار تواصل مع إدارة المدرسة على{' '}
-          <a className="linkbtn" href={CONTACT.whatsapp} target="_blank" rel="noopener noreferrer">
+          <a className="linkbtn" href={contact.whatsapp} target="_blank" rel="noopener noreferrer">
             واتساب
           </a>
           .

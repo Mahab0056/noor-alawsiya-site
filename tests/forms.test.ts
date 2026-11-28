@@ -29,7 +29,7 @@ import {
   summarize,
   updateFormSettings,
 } from '@/lib/forms';
-import { arCount, clock, fromBaghdadInput, GRACE_MS, NO, NOUN, scoreAnswer, shouldAutoSubmit, toBaghdadInput, totals, validateAnswers, validateItem, validateSettings, YES, type ItemInput, type SettingsInput } from '@/lib/forms-rules';
+import { answersRevealed, arCount, clock, fromBaghdadInput, GRACE_MS, NO, NOUN, scoreAnswer, shouldAutoSubmit, toBaghdadInput, totals, validateAnswers, validateItem, validateSettings, YES, type ItemInput, type SettingsInput } from '@/lib/forms-rules';
 import { qrMatrix, qrSvg } from '@/lib/qr';
 import { formMessage, whatsappLink, whatsappNumber } from '@/lib/whatsapp';
 
@@ -776,4 +776,17 @@ test('the QR code is drawn here, as SVG, for ASCII links only', () => {
   assert.match(svg, /^<\?xml[^>]+>\n<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   assert.ok(!svg.includes('<script'));
   assert.throws(() => qrMatrix('رابط عربي'));
+});
+
+test('correct answers stay hidden while anyone can still sit the exam, even after a closing time moved earlier', () => {
+  const closesAt = new Date('2026-11-29T10:00:00Z');
+  const f = { showAnswers: true, isOpen: true, closesAt };
+  const at = (ms: number) => new Date(closesAt.getTime() + ms);
+  assert.equal(answersRevealed(f, 0, at(-1000)), false, 'before the close');
+  assert.equal(answersRevealed(f, 0, at(1000)), false, 'inside the hand-in grace');
+  assert.equal(answersRevealed(f, 1, at(GRACE_MS + 60_000)), false, 'an attempt is still running after the close');
+  assert.equal(answersRevealed(f, 0, at(GRACE_MS)), true, 'after the grace with nobody running');
+  assert.equal(answersRevealed({ ...f, showAnswers: false }, 0, at(GRACE_MS + 1)), false, 'show answers off');
+  assert.equal(answersRevealed({ showAnswers: true, isOpen: false, closesAt: null }, 1, at(0)), false, 'closed form, attempt running');
+  assert.equal(answersRevealed({ showAnswers: true, isOpen: false, closesAt: null }, 0, at(0)), true, 'closed form, nobody running');
 });

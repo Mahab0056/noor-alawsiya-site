@@ -296,6 +296,9 @@ export async function startAttempt(db: Db, token: string, input: Respondent & { 
       await db.query('update form_responses set attempt_hash = $2 where id = $1', [running.id, sha256(secret)]);
       return { ok: true, secret, deadline };
     }
+    // counted like a duplicate refusal, so nobody can probe without limit which name+phone has an exam running
+    if (!(await underLimits(db, f.id, input.ip, who.phoneKey))) return { ok: false, reason: 'throttled' };
+    await countSubmit(db, f.id, input.ip, who.phoneKey);
     return { ok: false, reason: 'running-elsewhere' };
   }
 
