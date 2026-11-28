@@ -2,6 +2,7 @@ import 'server-only';
 import { CONTENT_SECTIONS, IMAGE_SLOTS } from './content-schema';
 import { ar } from './data';
 import type { Db } from './db';
+import { FORM_KIND_LABEL, type FormKind } from './forms-rules';
 
 /**
  * The audit log: who did what in the admin panel, and when.
@@ -53,6 +54,21 @@ export const ACTION_LABEL: Record<string, string> = {
   'image.set': 'رفع صورة للموقع',
   'image.alt': 'عدّل وصف صورة في الموقع',
   'image.reset': 'أعاد صورة الموقع الأصلية',
+  'form.create': 'أنشأ نموذجاً',
+  'form.update': 'عدّل إعدادات نموذج',
+  'form.open': 'فتح نموذجاً لاستقبال الإجابات',
+  'form.close': 'أغلق نموذجاً أمام الإجابات',
+  'form.duplicate': 'نسخ نموذجاً',
+  'form.delete': 'حذف نموذجاً',
+  'form.item.add': 'أضاف سؤالاً إلى نموذج',
+  'form.item.update': 'عدّل سؤالاً في نموذج',
+  'form.item.move': 'غيّر ترتيب سؤال في نموذج',
+  'form.item.delete': 'حذف سؤالاً من نموذج',
+  'form.response.grade': 'صحّح إجابة في نموذج',
+  'form.response.delete': 'حذف إجابة من نموذج',
+  'form.invite.sent': 'علّم أن رابط نموذج أُرسل إلى طالب',
+  'form.invite.unsent': 'ألغى علامة «أُرسل» عن طالب في نموذج',
+  'form.export': 'صدّر إجابات نموذج إلى ملف CSV',
 };
 
 /** Filters on the log page. A section matches actions by the word before the dot. */
@@ -62,7 +78,7 @@ export const AUDIT_SECTIONS: { key: string; label: string; prefixes: string[] }[
   { key: 'courses', label: 'الدورات والأساتذة والدروس', prefixes: ['course', 'lesson', 'teacher'] },
   { key: 'content', label: 'محتوى الموقع وصوره', prefixes: ['content', 'image'] },
   { key: 'gallery', label: 'معرض الصور', prefixes: ['gallery'] },
-  { key: 'forms', label: 'الاستبيانات والامتحانات', prefixes: ['form', 'survey', 'exam'] },
+  { key: 'forms', label: 'الاستبيانات والامتحانات', prefixes: ['form'] },
   { key: 'team', label: 'الفريق', prefixes: ['admin'] },
 ];
 
@@ -123,21 +139,41 @@ const NAME_QUERY: Record<string, string> = {
   lesson: 'select id, title as text from lessons where id = any($1::bigint[])',
   admin: 'select id, name as text from admins where id = any($1::bigint[])',
   question: 'select id, label as text from form_questions where id = any($1::bigint[])',
+  form: 'select id, title as text, kind from forms where id = any($1::bigint[])',
+  form_item: 'select id, label as text from form_items where id = any($1::bigint[])',
+  form_response: "select id, '' as text from form_responses where id = any($1::bigint[])",
 };
 
-/** Current names of the courses, teachers, lessons, admins and questions the entries point at, in one query per kind. */
+/** A form as the log names it: امتحان «أحكام النون», or only «استبيان رضا الطلاب» when the title already starts with its kind. */
+const formName = (kind: FormKind | undefined, title: string) => {
+  const what = (kind && FORM_KIND_LABEL[kind]) || 'نموذج';
+  return title.startsWith(what) ? `«${title}»` : `${what} «${title}»`;
+};
+
+/** The form a question or response entry belongs to, from its detail ({ form: 12 }). */
+const formOf = (detail: Record<string, unknown> | null) => (typeof detail?.form === 'number' && Number.isSafeInteger(detail.form) ? detail.form : null);
+
+/**
+ * Current names of the courses, teachers, lessons, admins, questions and forms the entries point at, in one query per kind.
+ * A form reads as its kind and title (formName). Responses are only checked to exist: the log never shows who answered.
+ */
 async function targetNames(db: Db, rows: Raw[]) {
   const ids = new Map<string, Set<number>>();
+  const want = (type: string, id: number) => {
+    if (!ids.has(type)) ids.set(type, new Set());
+    ids.get(type)!.add(id);
+  };
   for (const r of rows) {
     const t = parse(r.target);
     if (!t || !NAME_QUERY[t.type] || !/^\d{1,15}$/.test(t.ref)) continue;
-    if (!ids.has(t.type)) ids.set(t.type, new Set());
-    ids.get(t.type)!.add(Number(t.ref));
+    want(t.type, Number(t.ref));
+    const form = formOf(r.detail);
+    if (form !== null) want('form', form);
   }
   const names = new Map<string, string>();
   for (const [type, set] of ids) {
-    const found = await db.query<{ id: string; text: string }>(NAME_QUERY[type], [`{${[...set].join(',')}}`]);
-    for (const f of found) names.set(`${type}:${f.id}`, f.text);
+    const found = await db.query<{ id: string; text: string; kind?: FormKind }>(NAME_QUERY[type], [`{${[...set].join(',')}}`]);
+    for (const f of found) names.set(`${type}:${f.id}`, type === 'form' ? formName(f.kind, f.text) : f.text);
   }
   return names;
 }
@@ -171,6 +207,20 @@ function describeTarget(target: string | null, detail: Record<string, unknown> |
     case 'site-image': {
       const slot = IMAGE_SLOTS.find((s) => s.slot === t.ref);
       return { text: slot?.label ?? t.ref, href: '/admin/content#images' };
+    }
+    case 'form':
+      return name ? { text: name, href: `/admin/forms/${t.ref}` } : { text: 'نموذج محذوف', href: null };
+    case 'form_item':
+    case 'form_response': {
+      const form = formOf(detail);
+      const formName = form === null ? undefined : names.get(`form:${form}`);
+      if (!formName) return { text: 'نموذج محذوف', href: null };
+      if (t.type === 'form_item') return { text: `${name ? `«${name}»` : 'سؤال محذوف'} في ${formName}`, href: `/admin/forms/${form}#items` };
+      const exists = names.has(`form_response:${t.ref}`);
+      return {
+        text: `${exists ? `الإجابة رقم ${ar(Number(t.ref))}` : 'إجابة محذوفة'} في ${formName}`,
+        href: exists ? `/admin/forms/${form}/results?r=${t.ref}#response` : `/admin/forms/${form}/results`,
+      };
     }
     default:
       return { text: target, href: null };

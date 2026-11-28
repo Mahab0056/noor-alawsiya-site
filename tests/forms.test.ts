@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createAdmin } from '@/lib/accounts';
+import { ACTION_LABEL, listAudit } from '@/lib/audit';
 import { BOM, csvCell, spacedPhone } from '@/lib/csv';
+import { ar } from '@/lib/data';
 import { resetDbForTests, type Db } from '@/lib/db';
 import { allowFormSubmit, findAttempt, getPublicForm, startAttempt, submitResponse } from '@/lib/form-public';
 import {
@@ -473,6 +475,48 @@ test('every admin change is in the audit log, by reference only', async () => {
   }
   const all = JSON.stringify(await db.query(`select target, detail from audit_log where action like 'form.%'`));
   assert.ok(!/طالب|0770|0780/.test(all), 'no names or phones');
+});
+
+test('the log page reads every form action as a sentence, linked to the form, and never names who answered', async () => {
+  const unlabelled = (await db.query<{ action: string }>('select distinct action from audit_log')).map((r) => r.action).filter((a) => !ACTION_LABEL[a]);
+  assert.deepEqual(unlabelled, []);
+  const forms = await listAudit(db, { section: 'forms', limit: 200 });
+  assert.ok(forms.length > 0 && forms.every((e) => e.action.startsWith('form.') && e.label !== e.action));
+
+  const other = (await createAdmin(db, { name: 'مشرف السجل', email: 'log@example.test' })).adminId;
+  const e = await exam();
+  assert.ok((await submitResponse(db, e.token, { ...who('طالب السجل'), answers: answer(e.q, { single: 'إقلاب', text: 'نص' }) })).ok);
+  const [row] = await listResponses(db, e.id);
+  await gradeResponse(db, other, e.id, row.id, new Map([[e.q.text, 1]]));
+  await setFormOpen(db, other, e.id, false);
+  await saveItem(db, other, e.id, e.q.text, item({ kind: 'short_text', label: 'عرّف الإظهار', points: 4 }));
+  const copy = await duplicateForm(db, other, e.id);
+  await deleteForm(db, other, copy);
+
+  const title = '«امتحان تجريبي»'; // the title already says «امتحان», so the kind is not repeated
+  const read = async () => {
+    const entries = await listAudit(db, { adminId: other });
+    assert.ok(!entries.some((x) => /طالب السجل|07\d{9}/.test(x.targetText ?? '')), 'no names or phones on the page');
+    return (action: string) => {
+      const x = entries.find((y) => y.action === action)!;
+      return [x.adminName, x.label, x.targetText, x.href];
+    };
+  };
+  let line = await read();
+  assert.deepEqual(line('form.close'), ['مشرف السجل', 'أغلق نموذجاً أمام الإجابات', title, `/admin/forms/${e.id}`]);
+  assert.deepEqual(line('form.item.update'), ['مشرف السجل', 'عدّل سؤالاً في نموذج', `«عرّف الإظهار» في ${title}`, `/admin/forms/${e.id}#items`]);
+  assert.deepEqual(line('form.response.grade'), ['مشرف السجل', 'صحّح إجابة في نموذج', `الإجابة رقم ${ar(row.id)} في ${title}`, `/admin/forms/${e.id}/results?r=${row.id}#response`]);
+  assert.deepEqual(line('form.duplicate'), ['مشرف السجل', 'نسخ نموذجاً', 'نموذج محذوف', null], 'a deleted form is not linked');
+  assert.deepEqual(line('form.delete'), ['مشرف السجل', 'حذف نموذجاً', 'نموذج محذوف', null]);
+
+  await deleteResponse(db, other, e.id, row.id);
+  line = await read();
+  assert.deepEqual(line('form.response.grade').slice(2), [`إجابة محذوفة في ${title}`, `/admin/forms/${e.id}/results`]);
+  assert.deepEqual(line('form.response.delete').slice(1), ['حذف إجابة من نموذج', `إجابة محذوفة في ${title}`, `/admin/forms/${e.id}/results`]);
+
+  const named = await createForm(db, other, { kind: 'exam', title: 'أحكام النون الساكنة' });
+  line = await read();
+  assert.deepEqual(line('form.create').slice(1), ['أنشأ نموذجاً', 'امتحان «أحكام النون الساكنة»', `/admin/forms/${named}`], 'otherwise the kind comes first');
 });
 
 // ---------------------------------------------------------------- links, QR, dates

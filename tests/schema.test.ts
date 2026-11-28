@@ -1,8 +1,12 @@
 // Schema tests on an in-memory PGlite database. Invented data only.
 // Run: npm test
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { resetDbForTests, type Db } from '@/lib/db';
+import { PGlite, type Transaction } from '@electric-sql/pglite';
+import { COURSES } from '@/lib/data';
+import { migrate, resetDbForTests, type Db } from '@/lib/db';
 
 let db: Db;
 
@@ -32,6 +36,46 @@ async function course(name = 'دورة تجريبية') {
 test('migrations apply cleanly and are recorded', async () => {
   const rows = await db.query<{ name: string }>('select name from schema_migrations order by name');
   assert.deepEqual(rows.map((r) => r.name), ['0001_init.sql', '0002_auth.sql', '0003_hardening.sql', '0004_admin_email_code.sql', '0005_owner_admin.sql', '0006_super_admins_gallery.sql', '0007_admin_content.sql', '0008_forms_exams.sql']);
+});
+
+test('a database at 0006, seeded the old way, takes 0007 then 0008 on the next start, and keeps its rows', async () => {
+  // The live site today: migrations up to 0006 recorded, courses written by the old `npm run seed`, students and requests.
+  const lite = await PGlite.create('memory://');
+  const wrap = (q: PGlite | Transaction, inTx: boolean): Db => ({
+    query: async (text, params) => (await q.query(text, params)).rows as never[],
+    exec: async (sql) => void (await q.exec(sql)),
+    tx: (fn) => (inTx ? fn(wrap(q, true)) : lite.transaction((t) => fn(wrap(t, true)))),
+    close: () => lite.close(),
+  });
+  const old = wrap(lite, false);
+  try {
+    const dir = path.join(process.cwd(), 'db', 'migrations');
+    await old.exec('create table schema_migrations (name text primary key, applied_at timestamptz not null default now())');
+    for (const f of (await readdir(dir)).filter((f) => f.endsWith('.sql') && f < '0007').sort()) {
+      await old.exec(await readFile(path.join(dir, f), 'utf8'));
+      await old.query('insert into schema_migrations (name) values ($1)', [f]);
+    }
+    for (const c of COURSES) {
+      await old.query('insert into courses (name, kind, description, teacher, place, started_on, status, published) values ($1, $2, $3, $4, $5, $6, $7, true)', [
+        c.name, c.kind, c.kindLabel, c.teacher, c.place, c.start, c.status,
+      ]);
+    }
+    const [st] = await old.query<{ id: string }>(`insert into students (full_name, birth_year, phone, password_hash) values ('طالب قديم', 1990, '07700000099', 'x') returning id`);
+    const [first] = await old.query<{ id: string }>('select id from courses order by id limit 1');
+    await old.query('insert into registrations (student_id, course_id) values ($1, $2)', [st.id, first.id]);
+    const courses = await old.query<{ id: string; name: string }>('select id, name from courses order by id');
+
+    assert.deepEqual(await migrate(old), ['0007_admin_content.sql', '0008_forms_exams.sql'], 'in name order, 0007 before 0008');
+    assert.deepEqual(await migrate(old), [], 'and only once');
+
+    assert.deepEqual(await old.query('select id, name from courses order by id'), courses, 'same courses, same ids, nothing added');
+    assert.equal((await old.query('select 1 from registrations where student_id = $1 and course_id = $2', [st.id, first.id])).length, 1);
+    const [form] = await old.query<{ id: string }>(`insert into forms (token, kind, title, course_id) values ($1, 'survey', 'استبيان على دورة قديمة', $2) returning id`, ['t'.repeat(22), first.id]);
+    await old.query(`insert into form_invites (form_id, student_id) values ($1, $2)`, [form.id, st.id]);
+    assert.equal((await old.query('select 1 from forms f join courses c on c.id = f.course_id where f.id = $1', [form.id])).length, 1, 'forms point at the old courses');
+  } finally {
+    await lite.close();
+  }
 });
 
 test('a minor cannot be stored without guardian name, phone and consent', async () => {
