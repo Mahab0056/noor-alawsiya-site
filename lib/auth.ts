@@ -119,6 +119,9 @@ export const newLoginCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0
  */
 export const hashLoginCode = (code: string) => createHmac('sha256', Buffer.from(appKey('noor-login-code'))).update(code).digest('hex');
 
+/** A keyed fingerprint of a value (a respondent's phone, for example). It cannot be reversed without APP_SECRET, which is not in the database. */
+export const keyedHash = (purpose: string, value: string) => createHmac('sha256', Buffer.from(appKey(purpose))).update(value).digest('hex');
+
 // ---------------------------------------------------------------- key derivation
 
 function appKey(info: string) {

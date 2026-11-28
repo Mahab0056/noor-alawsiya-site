@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { RegisterForm } from '@/components/RegisterForm';
 import { Logo } from '@/components/SiteChrome';
-import { CONTACT } from '@/lib/data';
+import { loadContact } from '@/lib/site';
 import { getDb } from '@/lib/db';
 import { listOpenCourses, listQuestions } from '@/lib/registration';
 import { currentStudent } from '@/lib/session';
@@ -38,11 +38,12 @@ async function Register({ searchParams }: Pick<PageProps<'/register'>, 'searchPa
   const db = await getDb();
   const [courses, questions, params] = await Promise.all([listOpenCourses(db), listQuestions(db), searchParams]);
   if (courses.length === 0) {
+    const contact = await loadContact();
     return (
       <Shell>
         <h1>التسجيل غير متاح الآن</h1>
         <p className="sub">لا توجد دورات مفتوحة للتسجيل من الموقع حالياً. تواصل مع إدارة المدرسة.</p>
-        <a className="btn k" href={CONTACT.whatsapp} target="_blank" rel="noopener noreferrer">
+        <a className="btn k" href={contact.whatsapp} target="_blank" rel="noopener noreferrer">
           واتساب المدرسة
         </a>
         <p className="alt">
@@ -54,5 +55,5 @@ async function Register({ searchParams }: Pick<PageProps<'/register'>, 'searchPa
   const wanted = typeof params.course === 'string' ? params.course : undefined;
   // The year is read on the server (Baghdad time) so the under-18 rule matches what the server will enforce.
   const thisYear = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Baghdad' }).format(new Date()));
-  return <RegisterForm courses={courses} questions={questions} preselect={courses.find((c) => c.name === wanted)?.id} thisYear={thisYear} />;
+  return <RegisterForm courses={courses} questions={questions} preselect={courses.find((c) => c.name === wanted || String(c.id) === wanted)?.id} thisYear={thisYear} />;
 }

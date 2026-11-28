@@ -1,6 +1,7 @@
 'use server';
 
 import { refresh } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { getDb } from '@/lib/db';
 import { requireAdmin } from '@/lib/session';
 import { addTeamMember, removeTeamMember, TeamError } from '@/lib/team';
@@ -18,6 +19,7 @@ const MESSAGE: Record<TeamError['code'], string> = {
   exists: 'هذا البريد مسجّل لمشرف من قبل.',
   self: 'لا يمكنك حذف حسابك أنت.',
   last: 'لا يمكن حذف آخر مشرف.',
+  gone: 'لم تعد مشرفاً في اللوحة.',
 };
 
 export type TeamState = { error?: string; saved: number } | undefined;
@@ -43,6 +45,9 @@ export async function removeAdminAction(form: FormData) {
       await removeTeamMember(await getDb(), admin.id, n);
     } catch (e) {
       if (!(e instanceof TeamError)) throw e; // the page offers no button for these cases; a forged post changes nothing
+      // Two admins removing each other at the same moment: the second one was just removed, so their session is gone too.
+      if (e.code === 'gone') redirect('/admin/login');
+      if (e.code === 'last') redirect('/admin/team?error=last');
     }
   }
   refresh();

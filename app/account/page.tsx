@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { logoutAction } from '@/app/actions';
 import { SiteFooter, SiteHeader } from '@/components/SiteChrome';
-import { CONTACT } from '@/lib/data';
+import Link from 'next/link';
+import { ar } from '@/lib/data';
+import { loadContact } from '@/lib/site';
 import { getDb } from '@/lib/db';
 import { formatDate, STATUS_LABEL, STATUS_TAG } from '@/lib/format';
 import { listStudentRegistrations, type RegistrationStatus } from '@/lib/registration';
@@ -36,7 +38,7 @@ export default function AccountPage() {
 
 async function Account() {
   const student = await requireStudent();
-  const requests = await listStudentRegistrations(await getDb(), student.id);
+  const [requests, contact] = await Promise.all([listStudentRegistrations(await getDb(), student.id), loadContact()]);
   return (
     <>
       <div className="ph">
@@ -67,11 +69,18 @@ async function Account() {
                 <b>ملاحظة الإدارة:</b> {r.adminNote}
               </p>
             ) : null}
+            {r.status === 'accepted' && r.lessons > 0 ? (
+              <p>
+                <Link className="btn k sm" href={`/account/courses/${r.courseId}`}>
+                  دروس الدورة ({ar(r.lessons)})
+                </Link>
+              </p>
+            ) : null}
           </article>
         ))}
         <p className="mute">
           للاستفسار أو لتصحيح بياناتك أو حذفها، راسل إدارة المدرسة على{' '}
-          <a className="linkbtn" href={CONTACT.whatsapp} target="_blank" rel="noopener noreferrer">
+          <a className="linkbtn" href={contact.whatsapp} target="_blank" rel="noopener noreferrer">
             واتساب
           </a>
           .

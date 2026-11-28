@@ -1,7 +1,11 @@
-import Image from 'next/image';
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { contactOf, paragraphs } from '@/lib/content-schema';
+import { loadContent } from '@/lib/site';
 import { Icon } from './Icon';
-import { CONTACT } from '@/lib/data';
+import { Logo } from './Logo';
+
+export { Logo };
 
 type NavKey = 'home' | 'courses' | 'privacy';
 
@@ -12,14 +16,59 @@ const NAV: { key: NavKey; href: string; label: string }[] = [
 
 const EXT = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
-export function Logo({ mark = 'black', sub = 'للدراسات القرآنية' }: { mark?: 'black' | 'yellow'; sub?: string }) {
+/** A link an admin typed: a page of this site opens in place, an outside address in a new tab. */
+export function ContentLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
+  if (href.startsWith('/')) {
+    return (
+      <Link className={className} href={href}>
+        {children}
+      </Link>
+    );
+  }
   return (
-    <Link className="logo" href="/">
-      <Image src={`/img/mark-${mark}.png`} alt="" width={37} height={48} />
-      <span>
-        نور الأوصياء<small>{sub}</small>
-      </span>
-    </Link>
+    <a className={className} href={href} {...EXT}>
+      {children}
+    </a>
+  );
+}
+
+/** The announcement bar and the black strip: their texts and the phone come from the content an admin edits. */
+async function TopBars() {
+  const content = await loadContent();
+  const contact = contactOf(content);
+  const announce = content['announce.show'] === '1' && content['announce.text'] ? content['announce.text'] : null;
+  const link = content['announce.link'];
+  return (
+    <>
+      {announce ? (
+        <div className="ann" role="region" aria-label="إعلان">
+          <div className="wrap">
+            <Icon name="bell" size="s" />
+            <span>{announce}</span>
+            {link ? (
+              <ContentLink className="ann-l" href={link}>
+                {content['announce.link_text'] || 'التفاصيل'}
+              </ContentLink>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      <div className="strip">
+        <div className="wrap">
+          <span>
+            <Icon name="pin" size="s" />
+            {contact.address}
+          </span>
+          <a className="hm" href={contact.phoneHref}>
+            <span>
+              <Icon name="phone" size="s" />
+              <span className="num">{contact.phone}</span>
+            </span>
+          </a>
+          {content['strip.note'] ? <span className="sp">{content['strip.note']}</span> : null}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -29,21 +78,15 @@ export function SiteHeader({ current }: { current?: NavKey }) {
       <a className="skip" href="#main">
         تخطَّ إلى المحتوى
       </a>
-      <div className="strip">
-        <div className="wrap">
-          <span>
-            <Icon name="pin" size="s" />
-            بغداد · البلديات وحي طارق
-          </span>
-          <a className="hm" href={CONTACT.phoneHref}>
-            <span>
-              <Icon name="phone" size="s" />
-              <span className="num">{CONTACT.phone}</span>
-            </span>
-          </a>
-          <span className="sp">التسجيل مفتوح للدورات الحالية</span>
-        </div>
-      </div>
+      <Suspense
+        fallback={
+          <div className="strip">
+            <div className="wrap" />
+          </div>
+        }
+      >
+        <TopBars />
+      </Suspense>
       <header className="nav">
         <div className="wrap">
           <Logo />
@@ -67,51 +110,85 @@ export function SiteHeader({ current }: { current?: NavKey }) {
   );
 }
 
-export function SiteFooter() {
+function SchoolLinks() {
+  return (
+    <div>
+      <h4>المدرسة</h4>
+      <Link href="/">الرئيسية</Link>
+      <Link href="/courses">الدورات والأساتذة</Link>
+      <Link href="/register">التسجيل</Link>
+      <Link href="/login">دخول الطلاب</Link>
+      <Link href="/privacy">سياسة الخصوصية</Link>
+    </div>
+  );
+}
+
+async function FooterLive() {
+  const content = await loadContent();
+  const contact = contactOf(content);
   return (
     <footer className="foot" id="contact">
       <div className="wrap">
         <div className="cols">
           <div>
             <Logo mark="yellow" />
-            <p>مدرسة مستقلة غير تابعة لأي جهة، تهدف إلى نشر علوم القرآن وأهل البيت عليهم السلام.</p>
+            {paragraphs(content['footer.about']).map((p, i) => (
+              <p key={i}>{p}</p>
+            ))}
           </div>
-          <div>
-            <h4>المدرسة</h4>
-            <Link href="/">الرئيسية</Link>
-            <Link href="/courses">الدورات والأساتذة</Link>
-            <Link href="/register">التسجيل</Link>
-            <Link href="/login">دخول الطلاب</Link>
-            <Link href="/privacy">سياسة الخصوصية</Link>
-          </div>
-          <div>
-            <h4>تابعنا</h4>
-            <a href={CONTACT.youtube} {...EXT}>
-              يوتيوب
-            </a>
-            <a href={CONTACT.facebook} {...EXT}>
-              فيسبوك
-            </a>
-            <a href={CONTACT.instagram} {...EXT}>
-              إنستغرام
-            </a>
-          </div>
+          <SchoolLinks />
+          {contact.social.length ? (
+            <div>
+              <h4>تابعنا</h4>
+              {contact.social.map((s) => (
+                <a key={s.label} href={s.href} {...EXT}>
+                  {s.label}
+                </a>
+              ))}
+            </div>
+          ) : null}
           <div>
             <h4>تواصل</h4>
-            <a className="num" href={CONTACT.phoneHref}>
-              {CONTACT.phone}
+            <a className="num" href={contact.phoneHref}>
+              {contact.phone}
             </a>
-            <a href={CONTACT.whatsapp} {...EXT}>
+            <a href={contact.whatsapp} {...EXT}>
               واتساب
             </a>
-            <span>بغداد · البلديات وحي طارق</span>
+            <span>{contact.address}</span>
+            {contact.map ? (
+              <a href={contact.map} {...EXT}>
+                الموقع على الخريطة
+              </a>
+            ) : null}
           </div>
         </div>
         <div className="end">
-          <span>مدرسة نور الأوصياء للدراسات القرآنية · تأسست ١٥ جمادى الأولى ١٤٤٢ هـ</span>
+          <span>{content['footer.bottom']}</span>
           <Link href="/privacy">سياسة الخصوصية</Link>
         </div>
       </div>
     </footer>
+  );
+}
+
+export function SiteFooter() {
+  return (
+    <Suspense
+      fallback={
+        <footer className="foot" id="contact">
+          <div className="wrap">
+            <div className="cols">
+              <div>
+                <Logo mark="yellow" />
+              </div>
+              <SchoolLinks />
+            </div>
+          </div>
+        </footer>
+      }
+    >
+      <FooterLive />
+    </Suspense>
   );
 }

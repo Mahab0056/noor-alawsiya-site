@@ -41,15 +41,20 @@ export type RequestDetail = RequestRow & {
   adminNote: string | null;
   reviewedAt: Date | null;
   answers: { label: string; answer: string }[];
+  /** The course's seats (null: no limit) and how many students it has accepted, to warn before going over. */
+  courseSeats: number | null;
+  courseAccepted: number;
 };
 
 export async function getRequest(db: Db, id: number): Promise<RequestDetail | null> {
   const [r] = await db.query<{
     id: string; full_name: string; birth_year: number; phone: string; guardian_name: string | null; guardian_phone: string | null; has_guardian: boolean;
     course: string; teacher: string; status: RegistrationStatus; admin_note: string | null; created_at: Date; reviewed_at: Date | null;
+    seats: number | null; accepted: number;
   }>(
     `select r.id, s.full_name, s.birth_year, s.phone, s.guardian_name, s.guardian_phone, (s.guardian_consent_at is not null) as has_guardian,
-            c.name as course, c.teacher, r.status, r.admin_note, r.created_at, r.reviewed_at
+            c.name as course, c.teacher, r.status, r.admin_note, r.created_at, r.reviewed_at, c.seats,
+            (select count(*)::int from registrations x where x.course_id = c.id and x.status = 'accepted') as accepted
      from registrations r join students s on s.id = r.student_id join courses c on c.id = r.course_id
      where r.id = $1`,
     [id]
@@ -63,6 +68,7 @@ export async function getRequest(db: Db, id: number): Promise<RequestDetail | nu
     id: Number(r.id), studentName: r.full_name, birthYear: r.birth_year, hasGuardian: r.has_guardian, course: r.course, status: r.status, createdAt: new Date(r.created_at),
     phone: r.phone, guardianName: r.guardian_name, guardianPhone: r.guardian_phone, teacher: r.teacher, adminNote: r.admin_note,
     reviewedAt: r.reviewed_at ? new Date(r.reviewed_at) : null,
+    courseSeats: r.seats, courseAccepted: r.accepted,
     answers: answers.map((a) => ({ label: a.label, answer: Array.isArray(a.answer) ? a.answer.join('، ') : String(a.answer) })),
   };
 }
@@ -131,4 +137,26 @@ export async function moveQuestion(db: Db, adminId: number, id: number, directio
     for (const [i, questionId] of order.entries()) await t.query('update form_questions set position = $2 where id = $1', [questionId, i + 1]);
     await audit(t, adminId, 'question.move', `question:${id}`, { direction });
   });
+}
+
+// ---------------------------------------------------------------- panel overview
+
+export type Overview = { pending: number; courses: number; hiddenCourses: number; registrationOpen: number; teachers: number; lessons: number; photos: number; admins: number; edits: number };
+
+/** The numbers on the panel's home screen, in one round trip. */
+export async function overviewCounts(db: Db): Promise<Overview> {
+  const [r] = await db.query<Record<keyof Overview, number>>(
+    `select
+       (select count(*)::int from registrations where status = 'pending') as pending,
+       (select count(*)::int from courses where visible) as courses,
+       (select count(*)::int from courses where not visible) as "hiddenCourses",
+       (select count(*)::int from courses c where c.visible and c.status = 'open' and c.registration_open
+          and (c.seats is null or c.seats > (select count(*) from registrations r where r.course_id = c.id and r.status = 'accepted'))) as "registrationOpen",
+       (select count(*)::int from teachers where published) as teachers,
+       (select count(*)::int from lessons) as lessons,
+       (select count(*)::int from gallery_images) as photos,
+       (select count(*)::int from admins) as admins,
+       (select count(*)::int from site_content) as edits`
+  );
+  return r;
 }

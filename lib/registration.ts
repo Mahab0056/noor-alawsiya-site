@@ -31,9 +31,16 @@ export async function listQuestions(db: Db, { includeInactive = false } = {}) {
   return rows.map(toQuestion);
 }
 
+/**
+ * Courses a student can apply to: shown on the site, still running, registration opened by an admin,
+ * and not every seat taken by an accepted student. Same rule as `canRegister` in lib/courses.ts.
+ */
 export async function listOpenCourses(db: Db) {
   const rows = await db.query<{ id: string; name: string; kind: string | null; teacher: string; place: string | null }>(
-    `select id, name, kind, teacher, place from courses where published and status = 'open' order by id`
+    `select c.id, c.name, c.kind, c.teacher, c.place from courses c
+     where c.visible and c.status = 'open' and c.registration_open
+       and (c.seats is null or c.seats > (select count(*) from registrations r where r.course_id = c.id and r.status = 'accepted'))
+     order by c.position nulls last, c.id`
   );
   return rows.map((r): OpenCourse => ({ ...r, id: Number(r.id) }));
 }
@@ -151,15 +158,20 @@ export async function register(db: Db, input: RegistrationInput): Promise<Regist
 }
 
 export type RegistrationStatus = 'pending' | 'accepted' | 'rejected';
-export type StudentRegistration = { id: number; course: string; teacher: string; status: RegistrationStatus; adminNote: string | null; createdAt: Date; reviewedAt: Date | null };
+/** lessons: how many published lessons the course has; the student sees them once accepted. */
+export type StudentRegistration = { id: number; courseId: number; course: string; teacher: string; status: RegistrationStatus; adminNote: string | null; createdAt: Date; reviewedAt: Date | null; lessons: number };
 
 /** What a student sees about their own requests. */
 export async function listStudentRegistrations(db: Db, studentId: number) {
-  const rows = await db.query<{ id: string; course: string; teacher: string; status: RegistrationStatus; admin_note: string | null; created_at: Date; reviewed_at: Date | null }>(
-    `select r.id, c.name as course, c.teacher, r.status, r.admin_note, r.created_at, r.reviewed_at
+  const rows = await db.query<{ id: string; course_id: string; course: string; teacher: string; status: RegistrationStatus; admin_note: string | null; created_at: Date; reviewed_at: Date | null; lessons: number }>(
+    `select r.id, r.course_id, c.name as course, c.teacher, r.status, r.admin_note, r.created_at, r.reviewed_at,
+            (select count(*)::int from lessons l where l.course_id = c.id and l.published) as lessons
      from registrations r join courses c on c.id = r.course_id
      where r.student_id = $1 order by r.created_at desc`,
     [studentId]
   );
-  return rows.map((r): StudentRegistration => ({ id: Number(r.id), course: r.course, teacher: r.teacher, status: r.status, adminNote: r.admin_note, createdAt: new Date(r.created_at), reviewedAt: r.reviewed_at ? new Date(r.reviewed_at) : null }));
+  return rows.map((r): StudentRegistration => ({
+    id: Number(r.id), courseId: Number(r.course_id), course: r.course, teacher: r.teacher, status: r.status, adminNote: r.admin_note,
+    createdAt: new Date(r.created_at), reviewedAt: r.reviewed_at ? new Date(r.reviewed_at) : null, lessons: r.lessons,
+  }));
 }

@@ -1,10 +1,17 @@
-// سجل دورات وأساتذة مدرسة نور الأوصياء.
+// سجل دورات وأساتذة مدرسة نور الأوصياء: بيانات البداية فقط (seed).
 // المصدر: سجل المدرسة الذي أرسله مهاب في 18/11/2026. المكرر مدموج.
 // null = معلومة ناقصة في السجل، تُعرض «غير مذكور» ولا تُخترع.
 // أسماء الطلبة المتخرجين غير مخزّنة هنا عمداً: نشرها يحتاج موافقة المدرسة.
+//
+// منذ الترحيل 0007 يقرأ الموقع الدورات والأساتذة من قاعدة البيانات وتديرها لوحة الإدارة (/admin/courses).
+// الترحيل نسخ هذا السجل إلى القاعدة مرة واحدة، والاختبار tests/admin-content.test.ts يتحقق أن النسختين متطابقتان.
+// تعديل هنا لا يغيّر الموقع: عدّل من لوحة الإدارة.
 
-export type CourseKind = 'tajweed' | 'tahqiq' | 'nagham';
-export type CourseStatus = 'open' | 'done' | 'unknown';
+import { contactOf, DEFAULT_CONTENT } from './content-schema';
+import type { CourseKind, CourseStatus } from './course-rules';
+
+export type { CourseKind, CourseStatus } from './course-rules';
+export { KIND_TAG } from './course-rules';
 
 export type Course = {
   name: string;
@@ -19,8 +26,6 @@ export type Course = {
 };
 
 export type Teacher = { name: string; title: string; specialty: string | null };
-
-export const KIND_TAG: Record<CourseKind, string> = { tajweed: 'تجويد', tahqiq: 'قراءة تحقيقية', nagham: 'نغم' };
 
 export const COURSES: Course[] = [
   { name: "دورة نغمية بالطريقة العراقية", kind: "nagham", kindLabel: "النغم القرآني", teacher: "الشيخ عباس المنشداوي", place: "جامع وحسينية الإمام السجاد (ع)، البلديات", start: "٢٦ أيلول ٢٠٢٦", status: "open", note: null, graduates: null },
@@ -62,11 +67,7 @@ export const TEACHERS: Teacher[] = [
   { name: "رسول فندي العايدي", title: "الأستاذ · جناح حي طارق", specialty: "أحكام التلاوة والتجويد" },
 ];
 
-export const OPEN_COURSES = COURSES.filter((c) => c.status === 'open');
-export const DONE_COURSES = COURSES.filter((c) => c.status === 'done');
-export const MAHFAL_COURSES = DONE_COURSES.filter((c) => c.note?.includes('محفل'));
-
-/** الدورات الست المعروضة في الرئيسية: أحدث ثلاث، ثم واحدة من كل جناح ونوع. */
+/** الدورات الست المعروضة في الرئيسية: أحدث ثلاث، ثم واحدة من كل جناح ونوع (عمود featured في القاعدة). */
 export const HOME_COURSES = [
   'دورة نغمية بالطريقة العراقية',
   'دورة السيدة نرجس (ع)',
@@ -77,17 +78,16 @@ export const HOME_COURSES = [
 ].map((n) => COURSES.find((c) => c.name === n)!);
 
 // رقم الهاتف هو رقم المدرسة المنشور في صفحتها، ورقم واتساب هو المربوط بالصفحة للتسجيل (رقمان مختلفان عمداً).
+// القيم الافتراضية فقط: الصفحات تقرأ بيانات التواصل التي يحفظها المشرف (lib/site.ts loadContent ثم contactOf).
+const DEFAULT_CONTACT = contactOf(DEFAULT_CONTENT);
 export const CONTACT = {
-  phone: '0770 289 7973',
-  phoneHref: 'tel:+9647702897973',
-  whatsapp: 'https://wa.me/9647729841000',
-  facebook: 'https://www.facebook.com/profile.php?id=61586077422709',
-  instagram: 'https://www.instagram.com/noor.awsiya',
-  youtube: 'https://www.youtube.com/@noor.awsiya',
+  phone: DEFAULT_CONTACT.phone,
+  phoneHref: DEFAULT_CONTACT.phoneHref,
+  whatsapp: DEFAULT_CONTACT.whatsapp,
+  facebook: DEFAULT_CONTENT['contact.facebook'],
+  instagram: DEFAULT_CONTENT['contact.instagram'],
+  youtube: DEFAULT_CONTENT['contact.youtube'],
 };
-
-/** سنة أحدث دورة في السجل (بالأرقام العربية)، لوسم «جديد». */
-export const LATEST_YEAR = COURSES.map((c) => c.start?.match(/[٠-٩]{4}/)?.[0] ?? '').sort().at(-1) ?? '';
 
 const AR = new Intl.NumberFormat('ar-EG', { useGrouping: false });
 export const ar = (n: number) => AR.format(n);

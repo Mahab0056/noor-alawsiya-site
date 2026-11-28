@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { Icon } from './Icon';
+import { ar } from '@/lib/data';
+import { KIND_TAG, type CourseKind } from '@/lib/course-rules';
+import { kindLineOf, type Course, type Teacher } from '@/lib/courses';
 import type { IconName } from '@/lib/icons';
-import { CONTACT, KIND_TAG, LATEST_YEAR, TEACHERS, type Course, type CourseKind } from '@/lib/data';
 
 const KIND_ICON: Record<CourseKind, IconName> = { tajweed: 'book', tahqiq: 'cert', nagham: 'mic' };
 
@@ -14,8 +16,10 @@ export function NotStated() {
   return <span className="na">غير مذكور</span>;
 }
 
-export function CourseCard({ course }: { course: Course }) {
-  const isNew = LATEST_YEAR !== '' && course.start?.includes(LATEST_YEAR);
+/** latestYear: the newest start year among the courses, for the «جديد» tag. whatsapp: where «اسأل» goes. */
+export function CourseCard({ course, latestYear, whatsapp }: { course: Course; latestYear: string; whatsapp: string }) {
+  const isNew = latestYear !== '' && course.start?.includes(latestYear);
+  const line = kindLineOf(course);
   return (
     <article className="card course">
       <div className="hd">
@@ -25,9 +29,10 @@ export function CourseCard({ course }: { course: Course }) {
         <div className="tags">
           {isNew ? <span className="tag y">جديد</span> : null}
           {course.kind ? <span className="tag">{KIND_TAG[course.kind]}</span> : null}
+          {course.status === 'open' && course.full ? <span className="tag warn">اكتمل العدد</span> : null}
         </div>
         <h3>{course.name}</h3>
-        <p>{course.kindLabel ?? 'نوع الدورة غير مذكور'}</p>
+        <p>{line ?? 'نوع الدورة غير مذكور'}</p>
       </div>
       <div className="bd">
         <div>
@@ -38,6 +43,18 @@ export function CourseCard({ course }: { course: Course }) {
           <Icon name="cal" size="s" />
           <span>{course.start ? `بدأت في ${course.start}` : <NotStated />}</span>
         </div>
+        {course.schedule ? (
+          <div>
+            <Icon name="clock" size="s" />
+            <span>{course.schedule}</span>
+          </div>
+        ) : null}
+        {course.seats ? (
+          <div>
+            <Icon name="users" size="s" />
+            <span>عدد المقاعد: {ar(course.seats)}</span>
+          </div>
+        ) : null}
       </div>
       <div className="ft">
         <div className="t">
@@ -50,12 +67,12 @@ export function CourseCard({ course }: { course: Course }) {
             <b>{course.teacher}</b>
           </span>
         </div>
-        {course.status === 'open' ? (
+        {course.canRegister ? (
           <Link className="btn k sm" href={`/register?course=${encodeURIComponent(course.name)}`} aria-label={`سجّل في ${course.name}`}>
             سجّل
           </Link>
         ) : (
-          <a className="btn o sm" href={CONTACT.whatsapp} target="_blank" rel="noopener noreferrer" aria-label={`اسأل عن ${course.name} عبر واتساب`}>
+          <a className="btn o sm" href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label={`اسأل عن ${course.name} عبر واتساب`}>
             اسأل
           </a>
         )}
@@ -64,17 +81,17 @@ export function CourseCard({ course }: { course: Course }) {
   );
 }
 
-export function TeacherGrid() {
+export function TeacherGrid({ teachers }: { teachers: Teacher[] }) {
   return (
     <div className="g4">
-      {TEACHERS.map((t) => (
-        <div className="card tch" key={t.name}>
+      {teachers.map((t) => (
+        <div className="card tch" key={t.id}>
           <span className="av lg" aria-hidden="true">
             {t.name[0]}
           </span>
           <div>
             <b>{t.name}</b>
-            <small>{t.title}</small>
+            {t.title ? <small>{t.title}</small> : null}
             {t.specialty ? <span className="tag">{t.specialty}</span> : null}
           </div>
         </div>

@@ -44,3 +44,6 @@ next-env.d.ts
 /.pglite/
 .env*
 !.env.example
+
+# screenshots from local browser checks
+/.shots/

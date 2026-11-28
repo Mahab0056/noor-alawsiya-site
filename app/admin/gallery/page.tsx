@@ -1,12 +1,15 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { captionAction, deleteImageAction, moveImageAction } from '@/app/admin/gallery/actions';
 import { AdminShell } from '@/components/AdminShell';
+import { ConfirmButton } from '@/components/admin/ConfirmButton';
+import { ReplaceImage } from '@/components/admin/ReplaceImage';
 import { GalleryUpload } from '@/components/GalleryUpload';
-import { countRequests } from '@/lib/admin';
+import { Icon } from '@/components/Icon';
 import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
-import { listGallery, MAX_IMAGES } from '@/lib/gallery';
+import { galleryImageUrl, listGallery, MAX_IMAGES } from '@/lib/gallery';
 import { requireAdmin } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'معرض الصور', robots: { index: false, follow: false } };
@@ -21,15 +24,20 @@ export default function AdminGalleryPage() {
 
 async function Manager() {
   const admin = await requireAdmin();
-  const db = await getDb();
-  const [images, counts] = await Promise.all([listGallery(db), countRequests(db)]);
+  const images = await listGallery(await getDb());
 
   return (
-    <AdminShell admin={admin} current="gallery" pending={counts.pending}>
+    <AdminShell admin={admin} current="gallery">
       <div className="ph">
         <div>
           <h1>معرض الصور</h1>
           <p>الصور التي تظهر في الصفحة الرئيسية، بالترتيب الذي تظهر به. {ar(images.length)} من {ar(MAX_IMAGES)}.</p>
+        </div>
+        <div className="sp">
+          <Link className="btn w sm" href="/admin/content#images">
+            <Icon name="image" size="s" />
+            صورة الواجهة وصور الأقسام
+          </Link>
         </div>
       </div>
       <div className="row">
@@ -42,7 +50,7 @@ async function Manager() {
             {images.map((g, i) => (
               <li className="qrow grow" key={g.id}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- served from the database by /gallery/[id], already sized */}
-                <img className="gthumb" src={`/gallery/${g.id}`} alt={g.caption || `صورة ${ar(i + 1)}`} width={g.width} height={g.height} loading="lazy" />
+                <img className="gthumb" src={galleryImageUrl(g)} alt={g.caption || `صورة ${ar(i + 1)}`} width={g.width} height={g.height} loading="lazy" />
                 <form action={captionAction} className="gcap">
                   <input type="hidden" name="id" value={g.id} />
                   <label className="vh" htmlFor={`caption-${g.id}`}>
@@ -52,6 +60,7 @@ async function Manager() {
                   <button className="btn w sm">حفظ الوصف</button>
                 </form>
                 <div className="sp">
+                  <ReplaceImage id={g.id} label={`استبدال الصورة ${ar(i + 1)}`} />
                   <form action={moveImageAction}>
                     <input type="hidden" name="id" value={g.id} />
                     <button className="btn w sm" name="direction" value="up" disabled={i === 0} aria-label={`تقديم الصورة ${ar(i + 1)}`}>
@@ -63,15 +72,15 @@ async function Manager() {
                   </form>
                   <form action={deleteImageAction}>
                     <input type="hidden" name="id" value={g.id} />
-                    <button className="btn sm no" aria-label={`حذف الصورة ${ar(i + 1)}`}>
+                    <ConfirmButton className="btn sm no" message="حذف هذه الصورة من المعرض نهائياً؟" aria-label={`حذف الصورة ${ar(i + 1)}`}>
                       حذف
-                    </button>
+                    </ConfirmButton>
                   </form>
                 </div>
               </li>
             ))}
           </ol>
-          <p className="qfoot mute">الحذف نهائي: الصورة تختفي من الموقع فوراً. صور الطلاب القاصرين لا تُنشر إلا بموافقة ولي الأمر.</p>
+          <p className="qfoot mute">«استبدال» يضع صورة جديدة في المكان نفسه بالوصف نفسه. الحذف نهائي: الصورة تختفي من الموقع فوراً. صور الطلاب القاصرين لا تُنشر إلا بموافقة ولي الأمر.</p>
         </div>
         <div className="card q">
           <h2 className="qh">صورة جديدة</h2>

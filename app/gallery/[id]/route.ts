@@ -3,7 +3,8 @@ import { getGalleryImage } from '@/lib/gallery';
 
 /**
  * GET /gallery/<id>: one gallery picture, public, straight from the database.
- * A picture never changes under its id (it is only added or deleted), so browsers may keep it for a day.
+ * A replaced picture keeps its id, but the pages link to it with its version (?v=…), so the new address is never
+ * served from an old copy. Browsers may keep each version for a day.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

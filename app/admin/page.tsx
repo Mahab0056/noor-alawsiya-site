@@ -1,207 +1,142 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
-import { reviewAction } from '@/app/admin/actions';
-import { AdminShell } from '@/components/AdminShell';
+import { AdminShell, type AdminSection } from '@/components/AdminShell';
 import { Icon } from '@/components/Icon';
-import { countRequests, getRequest, listRequests } from '@/lib/admin';
-import { ar } from '@/lib/data';
+import { overviewCounts } from '@/lib/admin';
+import { listAudit } from '@/lib/audit';
+import { ar, countOf } from '@/lib/data';
 import { getDb } from '@/lib/db';
-import { formatDate, STATUS_LABEL, STATUS_TAG } from '@/lib/format';
-import type { RegistrationStatus } from '@/lib/registration';
+import { formatDateTime } from '@/lib/format';
+import type { IconName } from '@/lib/icons';
 import { requireAdmin } from '@/lib/session';
 
-export const metadata: Metadata = { title: 'طلبات التسجيل', robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: 'لوحة الإدارة', robots: { index: false, follow: false } };
 
-const STATUSES: RegistrationStatus[] = ['pending', 'accepted', 'rejected'];
-
-export default function AdminPage({ searchParams }: PageProps<'/admin'>) {
+export default function AdminHomePage({ searchParams }: PageProps<'/admin'>) {
   return (
     <Suspense fallback={null}>
-      <Requests searchParams={searchParams} />
+      <Overview searchParams={searchParams} />
     </Suspense>
   );
 }
 
-function StatusTag({ status }: { status: RegistrationStatus }) {
-  return (
-    <span className={`tag ${STATUS_TAG[status]}`}>
-      <i />
-      {STATUS_LABEL[status]}
-    </span>
-  );
-}
-
-async function Requests({ searchParams }: Pick<PageProps<'/admin'>, 'searchParams'>) {
+async function Overview({ searchParams }: Pick<PageProps<'/admin'>, 'searchParams'>) {
   const admin = await requireAdmin();
+  // The requests list lived at /admin until 28/11/2026. Old links (bookmarks, emails) still open the right request.
   const params = await searchParams;
-  const status = STATUSES.find((s) => s === params.status) ?? 'pending';
-  const openId = typeof params.id === 'string' && /^\d{1,15}$/.test(params.id) ? Number(params.id) : null;
+  const keep = new URLSearchParams();
+  for (const key of ['status', 'id', 'done']) {
+    const v = params[key];
+    if (typeof v === 'string' && /^[a-z0-9]{1,20}$/.test(v)) keep.set(key, v);
+  }
+  if (keep.size) redirect(`/admin/requests?${keep}`);
 
   const db = await getDb();
-  const [counts, rows, open] = await Promise.all([countRequests(db), listRequests(db, status), openId ? getRequest(db, openId) : null]);
+  const [n, recent] = await Promise.all([overviewCounts(db), listAudit(db, { limit: 6 })]);
+
+  const kpis: { icon: IconName; label: string; value: number; href: string; hi?: boolean }[] = [
+    { icon: 'inbox', label: 'طلبات بانتظار المراجعة', value: n.pending, href: '/admin/requests', hi: true },
+    { icon: 'book', label: 'دورات ظاهرة في الموقع', value: n.courses, href: '/admin/courses' },
+    { icon: 'image', label: 'صور في المعرض', value: n.photos, href: '/admin/gallery' },
+    { icon: 'users', label: 'المشرفون', value: n.admins, href: '/admin/team' },
+  ];
+
+  const areas: { key: AdminSection; href: string; icon: IconName; title: string; text: string; meta: string }[] = [
+    { key: 'requests', href: '/admin/requests', icon: 'inbox', title: 'طلبات التسجيل', text: 'راجع طلبات الطلاب واقبلها أو ارفضها مع ملاحظة يراها الطالب.', meta: n.pending ? `${ar(n.pending)} بانتظارك` : 'لا طلبات جديدة' },
+    { key: 'courses', href: '/admin/courses', icon: 'book', title: 'الدورات والأساتذة', text: 'أضف دورة أو عدّلها، افتح التسجيل أو أغلقه، رتّب الدورات، وأدر الأساتذة والدروس.', meta: `${countOf(n.courses, 'دورات', 'دورة')} · التسجيل مفتوح في ${ar(n.registrationOpen)}` },
+    { key: 'content', href: '/admin/content', icon: 'edit', title: 'محتوى الموقع', text: 'نصوص الصفحة الرئيسية، شريط الإعلان، بيانات التواصل، التذييل، وصورة الواجهة.', meta: n.edits ? `نصوص معدّلة: ${ar(n.edits)}` : 'النصوص الأصلية' },
+    { key: 'gallery', href: '/admin/gallery', icon: 'image', title: 'معرض الصور', text: 'أضف صور الحلقات والمحافل، استبدلها، رتّبها، أو احذفها.', meta: countOf(n.photos, 'صور', 'صورة') },
+    { key: 'form', href: '/admin/form', icon: 'list', title: 'استبيان التسجيل', text: 'الأسئلة التي يجيب عنها الطالب حين يسجّل في دورة.', meta: 'يظهر في صفحة التسجيل' },
+    { key: 'forms', href: '/admin/forms', icon: 'exam', title: 'الاستبيانات والامتحانات', text: 'استبيانات وامتحانات تُرسل بروابط مشاركة.', meta: 'روابط للمشاركة' },
+    { key: 'team', href: '/admin/team', icon: 'users', title: 'الفريق', text: 'أضف مشرفاً عاماً ببريده أو احذفه، وراجع آخر دخول لكل مشرف.', meta: countOf(n.admins, 'مشرفين', 'مشرف') },
+    { key: 'log', href: '/admin/log', icon: 'clock', title: 'سجل العمليات', text: 'من غيّر ماذا ومتى في لوحة الإدارة، مع التصفية حسب المشرف والقسم.', meta: 'كل تغيير مسجّل' },
+  ];
 
   return (
-    <AdminShell admin={admin} current="requests" pending={counts.pending}>
+    <AdminShell admin={admin} current="home" pending={n.pending}>
       <div className="ph">
         <div>
-          <h1>طلبات التسجيل</h1>
-          <p>{counts.pending > 0 ? `${ar(counts.pending)} بانتظار مراجعتك` : 'لا طلبات بانتظار المراجعة'}</p>
+          <h1>أهلاً، {admin.name}</h1>
+          <p>من هنا تدير الموقع كله: الطلبات والدورات والنصوص والصور والفريق. كل تغيير يظهر في الموقع فوراً.</p>
+        </div>
+        <div className="sp">
+          <Link className="btn k sm" href="/admin/courses/new">
+            <Icon name="plus" size="s" />
+            دورة جديدة
+          </Link>
         </div>
       </div>
 
-      <div className="kpis">
-        {STATUSES.map((s) => (
-          <div className={`card kpi${s === 'pending' ? ' hi' : ''}`} key={s}>
+      <div className="kpis k4">
+        {kpis.map((k) => (
+          <Link className={`card kpi${k.hi && k.value > 0 ? ' hi' : ''}`} key={k.label} href={k.href}>
             <div className="t">
               <span className="ic">
-                <Icon name={s === 'pending' ? 'inbox' : s === 'accepted' ? 'users' : 'flag'} size="s" />
+                <Icon name={k.icon} size="s" />
               </span>
-              {STATUS_LABEL[s]}
+              {k.label}
             </div>
-            <b>{ar(counts[s])}</b>
-          </div>
+            <b>{ar(k.value)}</b>
+          </Link>
         ))}
       </div>
 
-      <div className="row">
-        <div className="card">
-          <nav className="tabs" aria-label="حالة الطلب">
-            {STATUSES.map((s) => (
-              <Link key={s} href={`/admin?status=${s}`} className={s === status ? 'on' : undefined} aria-current={s === status ? 'page' : undefined}>
-                {STATUS_LABEL[s]} <b>{ar(counts[s])}</b>
-              </Link>
-            ))}
-          </nav>
-          {rows.length === 0 ? (
-            <p className="empty">لا توجد طلبات في هذه القائمة.</p>
-          ) : (
-            <table className="st" role="table">
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th role="columnheader">الطالب</th>
-                  <th role="columnheader">الدورة</th>
-                  <th role="columnheader" className="hm">
-                    تاريخ الطلب
-                  </th>
-                  <th role="columnheader">الحالة</th>
-                  <th role="columnheader">
-                    <span className="vh">إجراء</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {rows.map((r) => (
-                  <tr role="row" key={r.id} className={r.id === open?.id ? 'sel' : undefined}>
-                    <td role="cell">
-                      <div className="who">
-                        <span className="av" aria-hidden="true">
-                          {r.studentName[0]}
-                        </span>
-                        <span>
-                          <b>{r.studentName}</b>
-                          <small>
-                            مواليد {ar(r.birthYear)}
-                            {r.hasGuardian ? ' · ولي الأمر موافق' : ''}
-                          </small>
-                        </span>
-                      </div>
-                    </td>
-                    <td role="cell">{r.course}</td>
-                    <td role="cell" className="hm mute">
-                      {formatDate(r.createdAt)}
-                    </td>
-                    <td role="cell">
-                      <StatusTag status={r.status} />
-                    </td>
-                    <td role="cell">
-                      <div className="tacts">
-                        <Link className="btn w sm" href={`/admin?status=${status}&id=${r.id}#request`} aria-label={`عرض طلب ${r.studentName}`}>
-                          عرض
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+      <h2 className="sh">أقسام لوحة الإدارة</h2>
+      <div className="areas">
+        {areas.map((a) => (
+          <Link className="card area" href={a.href} key={a.key}>
+            <span className="ic">
+              <Icon name={a.icon} size="l" />
+            </span>
+            <span className="tx">
+              <b>{a.title}</b>
+              <span>{a.text}</span>
+              <small>{a.meta}</small>
+            </span>
+            <Icon name="chev" size="s" />
+          </Link>
+        ))}
+      </div>
 
-        {open ? (
-          <section className="card drawer" id="request" aria-label={`طلب ${open.studentName}`}>
-            <div className="hd">
-              <span className="av y lg" aria-hidden="true">
-                {open.studentName[0]}
-              </span>
-              <div>
-                <b>{open.studentName}</b>
-                <small>
-                  طلب رقم <span className="num">#{String(open.id).padStart(4, '0')}</span> · {open.course}
-                </small>
-              </div>
-              <StatusTag status={open.status} />
-            </div>
-            <dl>
-              <div>
-                <dt>سنة الميلاد ورقم الهاتف</dt>
-                <dd>
-                  {ar(open.birthYear)} · <span className="num">{open.phone}</span>
-                </dd>
-              </div>
-              {open.guardianName ? (
-                <div>
-                  <dt>ولي الأمر (وافق على التسجيل)</dt>
-                  <dd>
-                    {open.guardianName} · <span className="num">{open.guardianPhone}</span>
-                  </dd>
-                </div>
-              ) : null}
-              <div>
-                <dt>الدورة والأستاذ</dt>
-                <dd>
-                  {open.course} · {open.teacher}
-                </dd>
-              </div>
-              {open.answers.map((a, i) => (
-                <div key={i}>
-                  <dt>{a.label}</dt>
-                  <dd>{a.answer}</dd>
-                </div>
-              ))}
-              <div>
-                <dt>تاريخ الطلب</dt>
-                <dd>
-                  {formatDate(open.createdAt)}
-                  {open.reviewedAt ? ` · رُوجع في ${formatDate(open.reviewedAt)}` : ''}
-                </dd>
-              </div>
-            </dl>
-            {params.done === '1' ? (
-              <p className="alert ok" role="status" style={{ margin: '12px 22px 0' }}>
-                حُفظ القرار، وسيراه الطالب في حسابه.
-              </p>
-            ) : null}
-            <form className="ft" action={reviewAction}>
-              <input type="hidden" name="id" value={open.id} />
-              <input type="hidden" name="from" value={status} />
-              <label className="lbl" htmlFor="note">
-                ملاحظة للطالب (اختياري)
-              </label>
-              <textarea className="inp" id="note" name="note" maxLength={500} defaultValue={open.adminNote ?? ''} />
-              <div className="two">
-                <button className="btn ok" type="submit" name="decision" value="accepted" >
-                  <Icon name="check" size="s" />
-                  {open.status === 'accepted' ? 'حفظ الملاحظة' : 'قبول الطلب'}
-                </button>
-                <button className="btn no" type="submit" name="decision" value="rejected" >
-                  {open.status === 'rejected' ? 'حفظ الملاحظة' : 'رفض الطلب'}
-                </button>
-              </div>
-            </form>
-          </section>
+      <div className="card">
+        <div className="ch">
+          <h2>آخر العمليات</h2>
+          <span className="sp">
+            <Link className="btn w sm" href="/admin/log">
+              السجل كاملاً
+            </Link>
+          </span>
+        </div>
+        {recent.length === 0 ? (
+          <p className="empty">لا عمليات مسجّلة بعد.</p>
         ) : (
-          <div className="card empty">اختر طلباً من القائمة لعرض تفاصيله وإجابات الاستبيان.</div>
+          <ol className="qlist">
+            {recent.map((e) => (
+              <li className="qrow" key={e.id}>
+                <span className="av" aria-hidden="true">
+                  {(e.adminName ?? '؟').trim()[0]}
+                </span>
+                <div>
+                  <b>{e.adminName ?? 'مشرف لم يعد في الفريق'}</b> {e.label}
+                  {e.targetText ? (
+                    <>
+                      {': '}
+                      {e.href ? (
+                        <Link className="lk" href={e.href}>
+                          {e.targetText}
+                        </Link>
+                      ) : (
+                        e.targetText
+                      )}
+                    </>
+                  ) : null}
+                  <div className="qmeta mute">{formatDateTime(e.createdAt)}</div>
+                </div>
+              </li>
+            ))}
+          </ol>
         )}
       </div>
     </AdminShell>
