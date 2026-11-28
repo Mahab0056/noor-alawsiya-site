@@ -1,6 +1,7 @@
 'use server';
 
 import { refresh } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { getDb } from '@/lib/db';
 import { requireAdmin } from '@/lib/session';
 import { addTeamMember, removeTeamMember, TeamError } from '@/lib/team';
@@ -43,6 +44,7 @@ export async function removeAdminAction(form: FormData) {
       await removeTeamMember(await getDb(), admin.id, n);
     } catch (e) {
       if (!(e instanceof TeamError)) throw e; // the page offers no button for these cases; a forged post changes nothing
+      if (e.code === 'last') redirect('/admin/team?error=last'); // two admins removing each other at the same moment
     }
   }
   refresh();
