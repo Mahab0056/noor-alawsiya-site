@@ -69,6 +69,7 @@ test('a database at 0006, seeded the old way, takes 0007 then 0008 on the next s
     assert.deepEqual(await migrate(old), [], 'and only once');
 
     assert.deepEqual(await old.query('select id, name from courses order by id'), courses, 'same courses, same ids, nothing added');
+    assert.deepEqual(await old.query('select distinct visible from courses'), [{ visible: true }], 'courses the old seed published stay shown on the site');
     assert.equal((await old.query('select 1 from registrations where student_id = $1 and course_id = $2', [st.id, first.id])).length, 1);
     const [form] = await old.query<{ id: string }>(`insert into forms (token, kind, title, course_id) values ($1, 'survey', 'استبيان على دورة قديمة', $2) returning id`, ['t'.repeat(22), first.id]);
     await old.query(`insert into form_invites (form_id, student_id) values ($1, $2)`, [form.id, st.id]);

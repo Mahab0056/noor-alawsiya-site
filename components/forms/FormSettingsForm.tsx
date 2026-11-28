@@ -24,7 +24,7 @@ export type SettingsValues = {
  * locked: answers have arrived, so the type and the anonymity stay as they are.
  * running: timed attempts in progress, during which the time limit stays as it is.
  */
-export function FormSettingsForm({ formId, initial, courses, locked, running = 0 }: { formId: number; initial: SettingsValues; courses: { id: number; name: string; teacher: string }[]; locked: boolean; running?: number }) {
+export function FormSettingsForm({ formId, initial, courses, locked, running = 0 }: { formId: number; initial: SettingsValues; courses: { id: number; name: string; teacher: string; visible?: boolean }[]; locked: boolean; running?: number }) {
   const [v, setV] = useState(initial);
   const [state, action, pending] = useActionState<SettingsState, FormData>(saveSettingsAction, undefined);
   const errors = state?.errors ?? {};
@@ -72,6 +72,7 @@ export function FormSettingsForm({ formId, initial, courses, locked, running = 0
               {courses.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} · {c.teacher}
+                  {c.visible === false ? ' (مخفية في الموقع)' : ''}
                 </option>
               ))}
             </select>

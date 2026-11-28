@@ -135,9 +135,10 @@ export async function getForm(db: Db, id: number): Promise<FormDetail | null> {
   };
 }
 
+/** Courses for the form settings: those shown on the site first, in site order. A hidden course can still be linked. */
 export async function listCourses(db: Db) {
-  const rows = await db.query<{ id: number; name: string; teacher: string }>('select id, name, teacher from courses order by published desc, id');
-  return rows.map((r) => ({ id: Number(r.id), name: r.name, teacher: r.teacher }));
+  const rows = await db.query<{ id: number; name: string; teacher: string; visible: boolean }>('select id, name, teacher, visible from courses order by visible desc, position nulls last, id');
+  return rows.map((r) => ({ id: Number(r.id), name: r.name, teacher: r.teacher, visible: r.visible }));
 }
 
 // ---------------------------------------------------------------- creating and changing forms
