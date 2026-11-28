@@ -11,7 +11,8 @@ import { getDb } from './db';
 export async function adminFromRequest(request: Request): Promise<AdminProfile | null> {
   const cookie = request.headers.get('cookie') ?? '';
   const raw = cookie.split(';').map((c) => c.trim()).find((c) => c.startsWith(`${SESSION_COOKIE.admin}=`));
-  const token = raw ? decodeURIComponent(raw.slice(SESSION_COOKIE.admin.length + 1)) : undefined;
+  // Session tokens are base64url, so they never need decoding; anything else simply matches no session.
+  const token = raw?.slice(SESSION_COOKIE.admin.length + 1, SESSION_COOKIE.admin.length + 1 + 200);
   const db = await getDb();
   const session = await readSession(db, token);
   return session?.kind === 'admin' ? getAdmin(db, session.userId) : null;
