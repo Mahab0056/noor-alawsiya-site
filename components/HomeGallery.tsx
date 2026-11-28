@@ -1,7 +1,7 @@
 import { connection } from 'next/server';
 import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
-import { listGallery } from '@/lib/gallery';
+import { galleryImageUrl, listGallery } from '@/lib/gallery';
 
 /** «معرض الصور» on the home page. Read per request, and absent while the gallery is empty. */
 export async function HomeGallery() {
@@ -22,7 +22,7 @@ export async function HomeGallery() {
             <li key={g.id}>
               <figure>
                 {/* eslint-disable-next-line @next/next/no-img-element -- served from the database by /gallery/[id], already sized */}
-                <img src={`/gallery/${g.id}`} alt={g.caption || `صورة ${ar(i + 1)} من معرض المدرسة`} width={g.width} height={g.height} loading="lazy" decoding="async" />
+                <img src={galleryImageUrl(g)} alt={g.caption || `صورة ${ar(i + 1)} من معرض المدرسة`} width={g.width} height={g.height} loading="lazy" decoding="async" />
                 {g.caption ? <figcaption>{g.caption}</figcaption> : null}
               </figure>
             </li>

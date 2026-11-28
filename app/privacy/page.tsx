@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { SiteFooter, SiteHeader } from '@/components/SiteChrome';
-import { CONTACT } from '@/lib/data';
+import { loadContact } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'سياسة الخصوصية',
@@ -23,7 +24,7 @@ const SECTIONS: { title: string; items: string[] }[] = [
       'كلمة المرور لا تُحفظ كما كتبتها، بل بصيغة مشفّرة لا يستطيع أحد قراءتها، حتى إدارة المدرسة.',
       'نستخدم ملف تعريف واحداً (كوكي) لإبقائك داخل حسابك فقط، ولا نستخدم أدوات تتبّع أو إعلانات.',
       'لحماية الحسابات من التخمين نحفظ محاولات الدخول (رقم الهاتف وعنوان الاتصال) يوماً واحداً ثم تُحذف.',
-      'دخول الإدارة محمي بكلمة مرور ورمز تحقق، وكل قبول أو رفض لطلب يُسجَّل باسم من قام به.',
+      'دخول الإدارة برمز من ستة أرقام يصل إلى بريد المشرف في كل مرة، وكل قبول أو رفض لطلب يُسجَّل باسم من قام به.',
     ],
   },
   {
@@ -42,6 +43,15 @@ const SECTIONS: { title: string; items: string[] }[] = [
       'تُصغَّر الصورة في متصفح المشرف قبل رفعها، وهذا يحذف عادةً بيانات الكاميرا المحفوظة داخل الملف، مثل المكان والوقت ونوع الجهاز.',
       'تُحفظ الصور في قاعدة بيانات الموقع نفسها لا عند جهة خارجية، ويُسجَّل اسم المشرف الذي رفع كل صورة أو حذفها.',
       'إذا ظهرت أنت أو ابنك أو ابنتك في صورة وتريد حذفها، راسل الإدارة وتُحذف من الموقع.',
+    ],
+  },
+  {
+    title: 'محتوى الموقع ولوحة الإدارة',
+    items: [
+      'نصوص الموقع وصوره وسجل الدورات والأساتذة والدروس يكتبها مشرفو المدرسة من لوحة الإدارة، وتُحفظ في قاعدة بيانات الموقع نفسها.',
+      'صور الموقع، مثل صورة الواجهة، تُعامل كصور المعرض: تُصغَّر في متصفح المشرف قبل رفعها، ولا تُنشر صورة يظهر فيها طالب إلا بموافقته (وموافقة ولي الأمر لمن هو دون ١٨ سنة).',
+      'يحفظ الموقع سجلاً بعمليات المشرفين: من غيّر ماذا ومتى، مع آخر دخول لكل مشرف. لا يحوي هذا السجل أسماء الطلاب ولا أرقام هواتفهم، بل رقم الطلب فقط.',
+      'دروس الدورة لا يراها إلا الطالب المقبول فيها، بعد دخوله إلى حسابه. فيديوهات الدروس تُعرض من يوتيوب بوضع الخصوصية (youtube-nocookie)، فلا يضع يوتيوب ملفات تعريف قبل تشغيل الفيديو.',
     ],
   },
   {
@@ -76,17 +86,9 @@ export default function PrivacyPage() {
             ))}
             <div className="card pad">
               <h2>للتواصل بخصوص بياناتك</h2>
-              <p>
-                راسل إدارة المدرسة على{' '}
-                <a href={CONTACT.whatsapp} target="_blank" rel="noopener noreferrer">
-                  واتساب
-                </a>{' '}
-                أو اتصل على{' '}
-                <a className="num" href={CONTACT.phoneHref}>
-                  {CONTACT.phone}
-                </a>
-                .
-              </p>
+              <Suspense fallback={<p>راسل إدارة المدرسة على واتساب أو بالهاتف.</p>}>
+                <LiveContactLine />
+              </Suspense>
             </div>
           </div>
         </section>
@@ -94,4 +96,24 @@ export default function PrivacyPage() {
       <SiteFooter />
     </>
   );
+}
+
+function ContactLine({ contact }: { contact: { whatsapp: string; phoneHref: string; phone: string } }) {
+  return (
+    <p>
+      راسل إدارة المدرسة على{' '}
+      <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer">
+        واتساب
+      </a>{' '}
+      أو اتصل على{' '}
+      <a className="num" href={contact.phoneHref}>
+        {contact.phone}
+      </a>
+      .
+    </p>
+  );
+}
+
+async function LiveContactLine() {
+  return <ContactLine contact={await loadContact()} />;
 }
