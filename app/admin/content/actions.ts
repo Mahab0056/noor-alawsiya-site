@@ -14,7 +14,8 @@ import { isSlot, resetSiteImage, setSiteImage, setSiteImageAlt } from '@/lib/sit
 
 const siteChanged = () => revalidatePath('/', 'layout');
 
-export type ContentState = { errors?: Record<string, string>; saved: number; changed?: number } | undefined;
+/** values: the section as stored after a save (cleaned), for the form to show. */
+export type ContentState = { errors?: Record<string, string>; saved: number; changed?: number; values?: Record<string, string> } | undefined;
 
 /** Saves one section of the site's texts. Only that section's fields are read from the form. */
 export async function saveContentAction(prev: ContentState, form: FormData): Promise<ContentState> {
@@ -27,7 +28,7 @@ export async function saveContentAction(prev: ContentState, form: FormData): Pro
   const result = await saveContentSection(await getDb(), admin.id, section.id, raw);
   if (!result.ok) return { errors: result.errors, saved };
   siteChanged();
-  return { saved: saved + 1, changed: result.changed.length };
+  return { saved: saved + 1, changed: result.changed.length, values: result.values };
 }
 
 const IMAGE_MESSAGE: Record<GalleryError['code'], string> = {

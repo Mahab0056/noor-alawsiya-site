@@ -1,6 +1,7 @@
 import 'server-only';
 import { audit } from './audit';
 import type { Db } from './db';
+import { stripMetadata } from './image-meta';
 
 /**
  * The photo gallery: pictures an admin uploads, shown on the home page.
@@ -34,14 +35,19 @@ export function sniffImage(bytes: Uint8Array): GalleryMime | null {
 
 const clampSide = (n: number) => (Number.isFinite(n) && n >= 1 ? Math.min(Math.round(n), 10000) : 0);
 
-/** Size and type checks shared by the gallery and the site pictures. Returns the real type and a usable size. */
+/**
+ * Size and type checks shared by the gallery and the site pictures. Returns the real type, a usable size, and the
+ * bytes to store: the same picture without the data hidden in the file (place, time, device; lib/image-meta.ts).
+ */
 export function checkImage(input: { bytes: Uint8Array; width: number; height: number }) {
   if (input.bytes.length === 0) throw new GalleryError('empty');
   if (input.bytes.length > MAX_IMAGE_BYTES) throw new GalleryError('too-big');
   const mime = sniffImage(input.bytes);
   if (!mime) throw new GalleryError('bad-type');
+  const bytes = stripMetadata(input.bytes, mime);
+  if (!bytes) throw new GalleryError('bad-type');
   // The sizes only shape the layout before the picture loads; a wrong pair falls back to 4:3.
-  return { mime, width: clampSide(input.width) || 1200, height: clampSide(input.height) || 900 };
+  return { mime, bytes, width: clampSide(input.width) || 1200, height: clampSide(input.height) || 900 };
 }
 
 export async function listGallery(db: Db): Promise<GalleryItem[]> {
@@ -59,30 +65,30 @@ export async function getGalleryImage(db: Db, id: number): Promise<{ mime: Galle
 export async function addGalleryImage(db: Db, adminId: number, input: { bytes: Uint8Array; caption: string; width: number; height: number }) {
   const caption = input.caption.trim();
   if (caption.length > MAX_CAPTION) throw new GalleryError('caption');
-  const { mime, width, height } = checkImage(input);
+  const { mime, bytes, width, height } = checkImage(input);
   return db.tx(async (t) => {
     const [{ n, next }] = await t.query<{ n: number; next: number }>('select count(*)::int as n, coalesce(max(position), 0) + 1 as next from gallery_images');
     if (n >= MAX_IMAGES) throw new GalleryError('full');
     const [row] = await t.query<{ id: string }>(
       'insert into gallery_images (caption, mime, bytes, width, height, position, created_by) values ($1, $2, $3, $4, $5, $6, $7) returning id',
-      [caption, mime, Buffer.from(input.bytes), width, height, next, adminId]
+      [caption, mime, Buffer.from(bytes), width, height, next, adminId]
     );
-    await audit(t, adminId, 'gallery.add', `gallery:${row.id}`, { bytes: input.bytes.length, mime });
+    await audit(t, adminId, 'gallery.add', `gallery:${row.id}`, { bytes: bytes.length, mime });
     return Number(row.id);
   });
 }
 
 /** Puts a new picture in place of an old one. The caption and the position stay as they were. */
 export async function replaceGalleryImage(db: Db, adminId: number, id: number, input: { bytes: Uint8Array; width: number; height: number }) {
-  const { mime, width, height } = checkImage(input);
+  const { mime, bytes, width, height } = checkImage(input);
   return db.tx(async (t) => {
     // The version must move forward even when two replacements land within the same millisecond.
     const rows = await t.query(
       `update gallery_images set mime = $2, bytes = $3, width = $4, height = $5, updated_at = greatest(now(), updated_at + interval '1 millisecond')
        where id = $1 returning id`,
-      [id, mime, Buffer.from(input.bytes), width, height]
+      [id, mime, Buffer.from(bytes), width, height]
     );
-    if (rows.length) await audit(t, adminId, 'gallery.replace', `gallery:${id}`, { bytes: input.bytes.length, mime });
+    if (rows.length) await audit(t, adminId, 'gallery.replace', `gallery:${id}`, { bytes: bytes.length, mime });
     return rows.length > 0;
   });
 }

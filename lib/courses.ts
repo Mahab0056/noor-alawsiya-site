@@ -14,6 +14,7 @@ import {
   type LessonKind,
   type TeacherInput,
 } from './course-rules';
+import { COURSES, HOME_COURSES, TEACHERS } from './data';
 import type { Db } from './db';
 import { youtubeId } from './youtube';
 
@@ -38,7 +39,8 @@ export type Course = {
   status: CourseStatus;
   note: string | null;
   graduates: string | null;
-  published: boolean;
+  /** Shown on the public site (column `visible`; see migration 0007 for why it is not `published`). */
+  visible: boolean;
   registrationOpen: boolean;
   featured: boolean;
   accepted: number;
@@ -46,7 +48,7 @@ export type Course = {
   lessons: number;
   /** Every seat taken by an accepted student. */
   full: boolean;
-  /** Open, registration open and not full: the public «سجّل» button and the course picker in /register. */
+  /** Shown, running, registration open and not full: the public «سجّل» button and the course picker in /register. */
   canRegister: boolean;
 };
 
@@ -61,7 +63,7 @@ export const kindLineOf = (c: Pick<Course, 'kind' | 'kindLabel'>) => c.kindLabel
 
 type CourseRow = {
   id: string; name: string; kind: CourseKind | null; description: string | null; teacher: string; place: string | null; started_on: string | null; schedule: string | null;
-  seats: number | null; status: CourseStatus; note: string | null; graduates: string | null; published: boolean; registration_open: boolean; featured: boolean;
+  seats: number | null; status: CourseStatus; note: string | null; graduates: string | null; visible: boolean; registration_open: boolean; featured: boolean;
   accepted: number; pending: number; lessons: number;
 };
 
@@ -71,11 +73,11 @@ const ORDER = 'order by c.position nulls last, c.id';
 export async function listCourses(db: Db, { publicOnly = false } = {}): Promise<Course[]> {
   const rows = await db.query<CourseRow>(
     `select c.id, c.name, c.kind, c.description, c.teacher, c.place, c.started_on, c.schedule, c.seats, c.status, c.note, c.graduates,
-            c.published, c.registration_open, c.featured,
+            c.visible, c.registration_open, c.featured,
             (select count(*)::int from registrations r where r.course_id = c.id and r.status = 'accepted') as accepted,
             (select count(*)::int from registrations r where r.course_id = c.id and r.status = 'pending') as pending,
             (select count(*)::int from lessons l where l.course_id = c.id) as lessons
-     from courses c where (not $1::boolean or c.published) ${ORDER}`,
+     from courses c where (not $1::boolean or c.visible) ${ORDER}`,
     [publicOnly]
   );
   const links = await db.query<{ course_id: string; teacher_id: string }>('select course_id, teacher_id from course_teachers order by course_id, position, teacher_id');
@@ -90,9 +92,9 @@ export async function listCourses(db: Db, { publicOnly = false } = {}): Promise<
     return {
       id: Number(r.id), name: r.name, kind: r.kind, kindLabel: r.description, teacher: r.teacher, teacherIds: byCourse.get(Number(r.id)) ?? [],
       place: r.place, start: r.started_on, schedule: r.schedule, seats: r.seats, status: r.status, note: r.note, graduates: r.graduates,
-      published: r.published, registrationOpen: r.registration_open, featured: r.featured,
+      visible: r.visible, registrationOpen: r.registration_open, featured: r.featured,
       accepted: r.accepted, pending: r.pending, lessons: r.lessons,
-      full, canRegister: r.status === 'open' && r.registration_open && !full,
+      full, canRegister: r.visible && r.status === 'open' && r.registration_open && !full,
     };
   });
 }
@@ -119,12 +121,16 @@ export async function saveCourse(db: Db, adminId: number, id: number | null, inp
     if (dup.length) errors.name = 'توجد دورة بهذا الاسم. اختر اسماً آخر.';
     if (Object.keys(errors).length) return { ok: false as const, errors };
 
-    const values = [clean.name, clean.kind, clean.kindLabel, teacher, clean.place, clean.start, clean.schedule, clean.seats, clean.status, clean.note, clean.graduates, clean.published, clean.registrationOpen, clean.featured];
+    // published keeps the meaning older code gives it («takes registrations»): see migration 0007.
+    const values = [
+      clean.name, clean.kind, clean.kindLabel, teacher, clean.place, clean.start, clean.schedule, clean.seats, clean.status, clean.note, clean.graduates,
+      clean.visible, clean.registrationOpen, clean.featured, clean.visible && clean.registrationOpen,
+    ];
     let courseId: number;
     if (id === null) {
       const [row] = await t.query<{ id: string }>(
-        `insert into courses (name, kind, description, teacher, place, started_on, schedule, seats, status, note, graduates, published, registration_open, featured, position)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, (select coalesce(max(position), 0) + 1 from courses)) returning id`,
+        `insert into courses (name, kind, description, teacher, place, started_on, schedule, seats, status, note, graduates, visible, registration_open, featured, published, position)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, (select coalesce(max(position), 0) + 1 from courses)) returning id`,
         values
       );
       courseId = Number(row.id);
@@ -132,7 +138,7 @@ export async function saveCourse(db: Db, adminId: number, id: number | null, inp
     } else {
       const rows = await t.query<{ id: string }>(
         `update courses set name = $2, kind = $3, description = $4, teacher = $5, place = $6, started_on = $7, schedule = $8, seats = $9, status = $10,
-           note = $11, graduates = $12, published = $13, registration_open = $14, featured = $15, updated_at = now()
+           note = $11, graduates = $12, visible = $13, registration_open = $14, featured = $15, published = $16, updated_at = now()
          where id = $1 returning id`,
         [id, ...values]
       );
@@ -149,18 +155,25 @@ export async function saveCourse(db: Db, adminId: number, id: number | null, inp
 }
 
 const FLAGS = {
-  published: { column: 'published', on: 'course.show', off: 'course.hide' },
+  visible: { column: 'visible', on: 'course.show', off: 'course.hide' },
   registration: { column: 'registration_open', on: 'course.reg_open', off: 'course.reg_close' },
   featured: { column: 'featured', on: 'course.feature', off: 'course.unfeature' },
 } as const;
 export type CourseFlag = keyof typeof FLAGS;
-export const isCourseFlag = (v: string): v is CourseFlag => v in FLAGS;
+export const isCourseFlag = (v: string): v is CourseFlag => Object.hasOwn(FLAGS, v);
 
 /** Shows or hides a course, opens or closes its registration, or puts it on the home page. */
 export async function setCourseFlag(db: Db, adminId: number, id: number, flag: CourseFlag, on: boolean) {
   const f = FLAGS[flag];
+  // On the right of SET, columns are read before the update, so the new value is written in where it changes.
+  const visible = flag === 'visible' ? '$2::boolean' : 'visible';
+  const registration = flag === 'registration' ? '$2::boolean' : 'registration_open';
   await db.tx(async (t) => {
-    const rows = await t.query(`update courses set ${f.column} = $2, updated_at = now() where id = $1 and ${f.column} <> $2 returning id`, [id, on]);
+    const rows = await t.query(
+      `update courses set ${f.column} = $2::boolean, published = (${visible} and ${registration}), updated_at = now()
+       where id = $1 and ${f.column} <> $2::boolean returning id`,
+      [id, on]
+    );
     if (rows.length) await audit(t, adminId, on ? f.on : f.off, `course:${id}`);
   });
 }
@@ -182,18 +195,24 @@ export async function moveCourse(db: Db, adminId: number, id: number, direction:
   });
 }
 
+/** How many registrations, lessons, exams and exam questions hang on a course. Only a course at 0 can be deleted. */
+export async function courseUsage(db: Db, id: number) {
+  const [use] = await db.query<{ n: number }>(
+    `select (select count(*) from registrations where course_id = $1) + (select count(*) from lessons where course_id = $1)
+          + (select count(*) from exams where course_id = $1) + (select count(*) from questions where course_id = $1) as n`,
+    [id]
+  );
+  return Number(use.n);
+}
+
 /**
  * Deletes a course nobody depends on yet: no registration, lesson or exam. Anything else is hidden instead,
  * so students' records keep their course.
  */
 export async function deleteCourse(db: Db, adminId: number, id: number) {
   await db.tx(async (t) => {
-    const [use] = await t.query<{ n: number }>(
-      `select (select count(*) from registrations where course_id = $1) + (select count(*) from lessons where course_id = $1)
-            + (select count(*) from exams where course_id = $1) + (select count(*) from questions where course_id = $1) as n`,
-      [id]
-    );
-    if (Number(use.n) > 0) throw new CourseError('in-use');
+    await t.query('select 1 from courses where id = $1 for update', [id]);
+    if ((await courseUsage(t, id)) > 0) throw new CourseError('in-use');
     const rows = await t.query('delete from courses where id = $1 returning id', [id]);
     if (rows.length) await audit(t, adminId, 'course.delete', `course:${id}`);
   });
@@ -275,7 +294,8 @@ export async function saveLesson(db: Db, adminId: number, courseId: number, id: 
   const { errors, clean } = validateLesson(input);
   if (Object.keys(errors).length) return { ok: false, errors };
   return db.tx(async (t): Promise<SaveResult> => {
-    const course = await t.query('select 1 from courses where id = $1', [courseId]);
+    // Locking the course row makes two lessons added at once take turns, so they never pick the same position.
+    const course = await t.query('select 1 from courses where id = $1 for update', [courseId]);
     if (!course.length) return { ok: false as const, errors: { form: 'لم تعد هذه الدورة موجودة.' } };
     if (id === null) {
       const [row] = await t.query<{ id: string }>(
@@ -305,6 +325,7 @@ export async function setLessonPublished(db: Db, adminId: number, courseId: numb
 /** Lesson positions are unique per course, so the list is first moved out of the way (negative), then renumbered. */
 export async function moveLesson(db: Db, adminId: number, courseId: number, id: number, direction: 'up' | 'down') {
   await db.tx(async (t) => {
+    await t.query('select 1 from courses where id = $1 for update', [courseId]); // one reorder or addition at a time per course
     const order = (await t.query<{ id: string }>('select id from lessons where course_id = $1 order by position, id', [courseId])).map((r) => Number(r.id));
     const from = order.indexOf(id);
     const to = from + (direction === 'up' ? -1 : 1);
@@ -332,4 +353,23 @@ export async function lessonsForStudent(db: Db, studentId: number, courseId: num
   );
   if (!enrolled) return null;
   return { course: enrolled, lessons: await listLessons(db, courseId, { publishedOnly: true }) };
+}
+
+// ---------------------------------------------------------------- when the database cannot be read
+
+/**
+ * The school record from lib/data.ts in the shape the public pages use, for when the database cannot be read:
+ * the site still shows its courses, and every card offers «اسأل» on WhatsApp since nothing can be registered.
+ */
+export function recordCourses(): Course[] {
+  const home = new Set(HOME_COURSES.map((c) => c.name));
+  return COURSES.map((c, i) => ({
+    id: -(i + 1), name: c.name, kind: c.kind, kindLabel: c.kindLabel, teacher: c.teacher, teacherIds: [], place: c.place, start: c.start,
+    schedule: null, seats: null, status: c.status, note: c.note, graduates: c.graduates, visible: true, registrationOpen: false,
+    featured: home.has(c.name), accepted: 0, pending: 0, lessons: 0, full: false, canRegister: false,
+  }));
+}
+
+export function recordTeachers(): Teacher[] {
+  return TEACHERS.map((t, i) => ({ id: -(i + 1), name: t.name, title: t.title, specialty: t.specialty, published: true, courses: 0 }));
 }

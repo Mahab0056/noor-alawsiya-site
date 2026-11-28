@@ -10,7 +10,7 @@ import { LessonForm } from '@/components/admin/LessonForm';
 import { Icon } from '@/components/Icon';
 import { LessonView } from '@/components/LessonView';
 import { LESSON_KIND_LABEL } from '@/lib/course-rules';
-import { getCourse, listLessons, listTeachers } from '@/lib/courses';
+import { courseUsage, getCourse, listLessons, listTeachers } from '@/lib/courses';
 import { ar, countOf } from '@/lib/data';
 import { getDb } from '@/lib/db';
 import { requireAdmin } from '@/lib/session';
@@ -32,8 +32,8 @@ async function EditCourse({ params, searchParams }: Pick<PageProps<'/admin/cours
   const db = await getDb();
   const course = courseId ? await getCourse(db, courseId) : null;
   if (!course) notFound();
-  const [teachers, lessons] = await Promise.all([listTeachers(db), listLessons(db, course.id)]);
-  const deletable = course.accepted + course.pending === 0 && course.lessons === 0;
+  const [teachers, lessons, usage] = await Promise.all([listTeachers(db), listLessons(db, course.id), courseUsage(db, course.id)]);
+  const deletable = usage === 0; // the same count deleteCourse checks
 
   return (
     <AdminShell admin={admin} current="courses">
@@ -41,7 +41,7 @@ async function EditCourse({ params, searchParams }: Pick<PageProps<'/admin/cours
         <div>
           <h1>{course.name}</h1>
           <p>
-            {course.published ? 'ظاهرة في الموقع' : 'مخفية من الموقع'} · {course.canRegister ? 'التسجيل مفتوح' : 'التسجيل مغلق'} · {lessons.length ? countOf(lessons.length, 'دروس', 'درس') : 'لا دروس بعد'}
+            {course.visible ? 'ظاهرة في الموقع' : 'مخفية من الموقع'} · {course.canRegister ? 'التسجيل مفتوح' : 'التسجيل مغلق'} · {lessons.length ? countOf(lessons.length, 'دروس', 'درس') : 'لا دروس بعد'}
           </p>
         </div>
         <div className="sp">
@@ -77,7 +77,7 @@ async function EditCourse({ params, searchParams }: Pick<PageProps<'/admin/cours
               status: course.status,
               note: course.note ?? '',
               graduates: course.graduates ?? '',
-              published: course.published,
+              visible: course.visible,
               registrationOpen: course.registrationOpen,
               featured: course.featured,
             }}
@@ -125,7 +125,7 @@ async function EditCourse({ params, searchParams }: Pick<PageProps<'/admin/cours
                 </ConfirmButton>
               </form>
             ) : (
-              <p className="mute">على هذه الدورة طلبات أو دروس، فلا تُحذف حتى تبقى سجلات الطلاب كاملة. لإزالتها من الموقع، ألغِ «ظاهرة في الموقع» واحفظ.</p>
+              <p className="mute">على هذه الدورة طلبات أو دروس أو امتحانات، فلا تُحذف حتى تبقى سجلات الطلاب كاملة. لإزالتها من الموقع، ألغِ «ظاهرة في الموقع» واحفظ.</p>
             )}
           </div>
         </div>

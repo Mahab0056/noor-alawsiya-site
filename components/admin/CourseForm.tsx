@@ -20,7 +20,7 @@ export type CourseValues = {
   status: string;
   note: string;
   graduates: string;
-  published: boolean;
+  visible: boolean;
   registrationOpen: boolean;
   featured: boolean;
 };
@@ -137,7 +137,7 @@ export function CourseForm({ initial, teachers }: { initial: CourseValues; teach
       <fieldset className="field">
         <legend className="lbl">الظهور والتسجيل</legend>
         <label className="opt">
-          <input type="checkbox" name="published" checked={f.published} onChange={(e) => set('published', e.target.checked)} />
+          <input type="checkbox" name="visible" checked={f.visible} onChange={(e) => set('visible', e.target.checked)} />
           ظاهرة في الموقع
         </label>
         <label className="opt">

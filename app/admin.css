@@ -120,3 +120,6 @@ table.st td:nth-child(1), table.st td:nth-child(2) { white-space: normal; }
 /* Two fields side by side: when only one has a hint, the other keeps its label and box at the top
    instead of spreading the spare height between them. */
 .field { align-content: start; }
+@media (min-width: 901px) {
+  table.st td:nth-child(1) { min-width: 170px; }
+}

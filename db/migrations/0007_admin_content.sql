@@ -13,6 +13,14 @@ alter table courses add column position integer;                                
 alter table courses add column updated_at timestamptz not null default now();
 create index courses_position_idx on courses (position, id);
 
+-- visible: الدورة ظاهرة في الموقع. published يبقى بالمعنى الذي يعطيه له الكود قبل 0007: «يقبل التسجيل من الموقع»
+-- (ذلك الكود يفتح التسجيل في كل دورة published وقائمة). لذلك يحفظه الكود الجديد دائماً visible و registration_open معاً:
+-- لو رجع الموقع إلى نسخة أقدم، أو بقيت نسخة قديمة تعمل أثناء النشر، فلن تفتح التسجيل في دورة أغلقته لوحة الإدارة.
+alter table courses add column visible boolean;
+update courses set visible = published;
+alter table courses alter column visible set not null;
+alter table courses alter column visible set default true;
+
 -- سجل الدورات من lib/data.ts (سجل المدرسة بتاريخ 18/11/2026). الموقع كان يعرضه من الكود، وصار يقرؤه من القاعدة.
 create temporary table seed_courses (
   pos integer, name text, kind course_kind, kind_label text, teacher text, place text, started_on text, status course_status, note text, graduates text, featured boolean
@@ -44,9 +52,10 @@ update courses c set note = s.note, graduates = s.graduates, featured = s.featur
 from seed_courses s
 where c.name = s.name;
 
--- دورة ناقصة: تُضاف ظاهرةً في الموقع كما كانت تظهر من الكود، والتسجيل فيها مغلق حتى يفتحه مشرف من لوحة الإدارة.
-insert into courses (name, kind, description, teacher, place, started_on, status, published, note, graduates, featured, registration_open)
-select s.name, s.kind, s.kind_label, s.teacher, s.place, s.started_on, s.status, true, s.note, s.graduates, s.featured, false
+-- دورة ناقصة: تُضاف ظاهرةً في الموقع كما كانت تظهر من الكود (visible)، والتسجيل فيها مغلق حتى يفتحه مشرف من لوحة الإدارة
+-- (registration_open = false، ومعه published = false فلا يفتحها كود أقدم أيضاً).
+insert into courses (name, kind, description, teacher, place, started_on, status, visible, published, note, graduates, featured, registration_open)
+select s.name, s.kind, s.kind_label, s.teacher, s.place, s.started_on, s.status, true, false, s.note, s.graduates, s.featured, false
 from seed_courses s
 where not exists (select 1 from courses c where c.name = s.name)
 order by s.pos;

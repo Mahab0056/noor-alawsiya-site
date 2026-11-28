@@ -38,13 +38,11 @@ import { listOpenCourses, register, type RegistrationInput } from '@/lib/registr
 import { getSiteImageBytes, listSiteImages, resetSiteImage, setSiteImage, setSiteImageAlt } from '@/lib/site-images';
 import { addTeamMember, listTeam, removeTeamMember, TeamError } from '@/lib/team';
 import { youtubeEmbedUrl, youtubeId } from '@/lib/youtube';
+import { JPEG, PNG, SVG } from './images';
 
 let db: Db;
 let adminId: number;
 
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
-const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 const YEAR = new Date().getFullYear();
 const MIGRATIONS = path.join(process.cwd(), 'db', 'migrations');
 
@@ -53,13 +51,16 @@ const code = (p: Promise<unknown>, expected: string) =>
 
 const course = (over: Partial<CourseInput> = {}): CourseInput => ({
   name: 'دورة تجريبية', kind: 'tajweed', kindLabel: '', teacher: 'أستاذ تجريبي', teacherIds: [], place: 'جامع تجريبي', start: '١ كانون الثاني ٢٠٢٧',
-  schedule: '', seats: '', status: 'open', note: '', graduates: '', published: true, registrationOpen: true, featured: false,
+  schedule: '', seats: '', status: 'open', note: '', graduates: '', visible: true, registrationOpen: true, featured: false,
   ...over,
 });
 
 const student = (name: string, phone: string, courseId: number): RegistrationInput => ({
   fullName: name, birthYear: String(YEAR - 30), phone, password: 'password-1', guardianName: '', guardianPhone: '', guardianConsent: false, courseId: String(courseId), answers: {},
 });
+
+/** The courses the code before migration 0007 opens for registration: what a rollback would expose. */
+const oldCodeOpenCourses = async () => (await db.query<{ name: string }>(`select name from courses where published and status = 'open' order by id`)).map((r) => r.name);
 
 const actions = async (prefix: string) => (await db.query<{ action: string }>(`select action from audit_log where action like $1 order by id`, [`${prefix}.%`])).map((r) => r.action);
 
@@ -83,9 +84,10 @@ test('migration 0007 copies the school record from lib/data.ts: same courses and
       [c.kind, c.kindLabel, c.teacher, c.place, c.start, c.status, c.note, c.graduates],
       c.name
     );
-    assert.equal(got.published, true);
+    assert.equal(got.visible, true);
     assert.equal(got.registrationOpen, false, 'registration waits for an admin to open it');
   }
+  assert.deepEqual(await oldCodeOpenCourses(), [], 'the code before 0007 would not open any of them either');
   // The home page shows them in the site order; before, two of them (الإمام الجواد and فاطمة الزهراء) were the other way round.
   assert.deepEqual(courses.filter((c) => c.featured).map((c) => c.name).sort(), HOME_COURSES.map((c) => c.name).sort());
   assert.deepEqual(await listOpenCourses(db), []);
@@ -123,6 +125,8 @@ test('migration 0007 on a database seeded the old way keeps every course as it w
     assert.equal(hasan.note, 'تخرّجت في محفل ١٢ أيلول ٢٠٢٥', 'the new columns are filled from the record');
     assert.equal(hasan.description, 'أحكام التلاوة والتجويد');
     assert.ok(rows.every((r) => r.registration_open), 'courses that could take registrations before still can');
+    const visible = (await lite.query<{ name: string; visible: boolean; published: boolean }>('select name, visible, published from courses')).rows;
+    assert.ok(visible.every((r) => r.visible === r.published), 'shown on the site exactly as before');
   } finally {
     await lite.close();
   }
@@ -162,8 +166,9 @@ test('a course is validated, added at the end, opened, closed, hidden, moved and
   assert.deepEqual([full.accepted, full.full, full.canRegister], [2, true, false]);
   assert.ok(!(await listOpenCourses(db)).some((o) => o.id === added.id));
 
-  await setCourseFlag(db, adminId, added.id, 'published', false);
+  await setCourseFlag(db, adminId, added.id, 'visible', false);
   assert.ok(!(await listCourses(db, { publicOnly: true })).some((x) => x.id === added.id), 'a hidden course leaves the public pages');
+  assert.equal((await getCourse(db, added.id))!.canRegister, false, 'and cannot be registered for, even with registration open');
   assert.ok((await listCourses(db)).some((x) => x.id === added.id), 'and stays in the panel');
 
   const order = async () => (await listCourses(db)).map((x) => x.id);
@@ -172,7 +177,7 @@ test('a course is validated, added at the end, opened, closed, hidden, moved and
   const now = await order();
   assert.equal(now.indexOf(added.id), was.indexOf(added.id) - 1);
 
-  const edited = await saveCourse(db, adminId, added.id, course({ name: 'دورة تجريبية معدّلة', teacherIds: [String(lami.id)], teacher: 'الأستاذ ضياء اللامي', published: false }));
+  const edited = await saveCourse(db, adminId, added.id, course({ name: 'دورة تجريبية معدّلة', teacherIds: [String(lami.id)], teacher: 'الأستاذ ضياء اللامي', visible: false }));
   assert.ok(edited.ok);
   assert.deepEqual((await getCourse(db, added.id))!.teacherIds, [lami.id]);
 
@@ -188,7 +193,7 @@ test('a course is validated, added at the end, opened, closed, hidden, moved and
 test('a flag set to the value it already has changes nothing and logs nothing', async () => {
   const before = (await actions('course')).length;
   const [first] = await listCourses(db);
-  await setCourseFlag(db, adminId, first.id, 'published', true);
+  await setCourseFlag(db, adminId, first.id, 'visible', true);
   assert.equal((await actions('course')).length, before);
 });
 
@@ -423,9 +428,10 @@ test('the last admin cannot be removed, and an admin who was just removed cannot
   await db.query('delete from admins where id not in ($1, $2)', [a, b]); // just these two left
   await removeTeamMember(db, b, a);
   // A's request arrives a moment later, from a session that was valid when it started.
-  await code(removeTeamMember(db, a, b), 'last');
+  await code(removeTeamMember(db, a, b), 'gone');
   assert.deepEqual((await listTeam(db)).map((m) => m.id), [b]);
   await code(removeTeamMember(db, b, b), 'self');
-  await code(removeTeamMember(db, 999999, b), 'last');
+  await code(removeTeamMember(db, b, 999999), 'last');
+  await code(removeTeamMember(db, 999999, b), 'gone');
   assert.equal((await listTeam(db)).length, 1, 'the panel always keeps one admin');
 });

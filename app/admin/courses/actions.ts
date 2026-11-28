@@ -43,7 +43,7 @@ const courseInput = (form: FormData): CourseInput => ({
   status: text(form, 'status', 20),
   note: text(form, 'note', 600),
   graduates: text(form, 'graduates', 200),
-  published: checked(form, 'published'),
+  visible: checked(form, 'visible'),
   registrationOpen: checked(form, 'registrationOpen'),
   featured: checked(form, 'featured'),
 });

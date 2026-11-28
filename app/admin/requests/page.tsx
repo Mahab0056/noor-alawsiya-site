@@ -188,6 +188,11 @@ async function Requests({ searchParams }: Pick<PageProps<'/admin/requests'>, 'se
                 حُفظ القرار، وسيراه الطالب في حسابه.
               </p>
             ) : null}
+            {open.status !== 'accepted' && open.courseSeats !== null && open.courseAccepted >= open.courseSeats ? (
+              <p className="alert bad" role="alert" style={{ margin: '12px 22px 0' }}>
+                الدورة مكتملة: قُبل فيها {ar(open.courseAccepted)} من أصل {ar(open.courseSeats)} (عدد المقاعد). قبول هذا الطلب يتجاوز عدد المقاعد.
+              </p>
+            ) : null}
             <form className="ft" action={reviewAction}>
               <input type="hidden" name="id" value={open.id} />
               <input type="hidden" name="from" value={status} />

@@ -15,7 +15,8 @@ export async function getContent(db: Db): Promise<SiteContent> {
   return out;
 }
 
-export type SaveContentResult = { ok: true; changed: string[] } | { ok: false; errors: Record<string, string> };
+/** values: the section's fields as now stored, cleaned (spaces tidied, phones as 07…, links completed). */
+export type SaveContentResult = { ok: true; changed: string[]; values: Record<string, string> } | { ok: false; errors: Record<string, string> };
 
 /**
  * Saves one section of the content form. A value equal to the default is not stored, so a later change of the
@@ -43,6 +44,6 @@ export async function saveContentSection(db: Db, adminId: number, sectionId: str
         );
     }
     if (changed.length) await audit(t, adminId, 'content.update', `content:${section.id}`, { keys: changed });
-    return { ok: true as const, changed };
+    return { ok: true as const, changed, values };
   });
 }

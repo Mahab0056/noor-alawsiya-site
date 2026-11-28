@@ -12,7 +12,8 @@ import type { Db } from './db';
 export type TeamMember = { id: number; name: string; email: string; createdAt: Date; lastLoginAt: Date | null };
 
 export class TeamError extends Error {
-  constructor(public code: 'name' | 'email' | 'exists' | 'self' | 'last') {
+  /** gone: the admin asking was removed a moment earlier (their request started before that). */
+  constructor(public code: 'name' | 'email' | 'exists' | 'self' | 'last' | 'gone') {
     super(code);
   }
 }
@@ -52,7 +53,8 @@ export async function removeTeamMember(db: Db, actorId: number, id: number) {
   if (id === actorId) throw new TeamError('self');
   await db.tx(async (t) => {
     const team = (await t.query<{ id: string }>('select id from admins order by id for update')).map((r) => Number(r.id));
-    if (team.length <= 1 || !team.includes(actorId)) throw new TeamError('last');
+    if (!team.includes(actorId)) throw new TeamError('gone');
+    if (team.length <= 1) throw new TeamError('last');
     const rows = await t.query('delete from admins where id = $1 returning id', [id]);
     if (rows.length) await audit(t, actorId, 'admin.remove', `admin:${id}`);
   });

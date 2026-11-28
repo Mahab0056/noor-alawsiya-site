@@ -3,36 +3,41 @@ import { cache } from 'react';
 import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { getContent } from './content';
-import { contactOf } from './content-schema';
-import { listCourses, listTeachers } from './courses';
+import { contactOf, DEFAULT_CONTENT } from './content-schema';
+import { listCourses, listTeachers, recordCourses, recordTeachers } from './courses';
 import { getDb } from './db';
-import { listSiteImages } from './site-images';
+import { orFallback } from './fallback';
+import { listSiteImages, type SiteImage } from './site-images';
 
 /**
  * What the public pages read from the database. Read on every request (no static copy of the page to go stale),
  * once per request thanks to React's cache, so a change an admin saves shows on the next page view.
+ *
+ * If the database cannot be read, each part falls back to the built-in copy (default texts, the school record in
+ * lib/data.ts, the built-in pictures) and logs the error, so an outage never blanks the public site.
+ * `connection()` stays outside the fallback: it is how Next leaves these parts out of the build-time render.
  */
 
 export const loadContent = cache(async () => {
   await connection();
-  return getContent(await getDb());
+  return orFallback('the site texts', async () => getContent(await getDb()), () => ({ ...DEFAULT_CONTENT }));
 });
 
 export const loadContact = cache(async () => contactOf(await loadContent()));
 
 export const loadCourses = cache(async () => {
   await connection();
-  return listCourses(await getDb(), { publicOnly: true });
+  return orFallback('the courses', async () => listCourses(await getDb(), { publicOnly: true }), recordCourses);
 });
 
 export const loadTeachers = cache(async () => {
   await connection();
-  return listTeachers(await getDb(), { publicOnly: true });
+  return orFallback('the teachers', async () => listTeachers(await getDb(), { publicOnly: true }), recordTeachers);
 });
 
 export const loadSiteImages = cache(async () => {
   await connection();
-  return listSiteImages(await getDb());
+  return orFallback('the site pictures', async () => listSiteImages(await getDb()), (): Record<string, SiteImage> => ({}));
 });
 
 /** The year of the newest course, in Arabic-Indic digits, for the «جديد» tag. */

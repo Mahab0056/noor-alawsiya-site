@@ -43,15 +43,15 @@ const cleanAlt = (alt: string) => {
 export async function setSiteImage(db: Db, adminId: number, slot: string, input: { bytes: Uint8Array; width: number; height: number; alt: string }) {
   if (!isSlot(slot)) throw new Error('Unknown image slot.');
   const alt = cleanAlt(input.alt);
-  const { mime, width, height } = checkImage(input);
+  const { mime, bytes, width, height } = checkImage(input);
   await db.tx(async (t) => {
     await t.query(
       `insert into site_images (slot, alt, mime, bytes, width, height, updated_by, updated_at) values ($1, $2, $3, $4, $5, $6, $7, now())
        on conflict (slot) do update set alt = excluded.alt, mime = excluded.mime, bytes = excluded.bytes, width = excluded.width, height = excluded.height,
          updated_by = excluded.updated_by, updated_at = greatest(now(), site_images.updated_at + interval '1 millisecond')`,
-      [slot, alt, mime, Buffer.from(input.bytes), width, height, adminId]
+      [slot, alt, mime, Buffer.from(bytes), width, height, adminId]
     );
-    await audit(t, adminId, 'image.set', `site-image:${slot}`, { bytes: input.bytes.length, mime });
+    await audit(t, adminId, 'image.set', `site-image:${slot}`, { bytes: bytes.length, mime });
   });
 }
 
