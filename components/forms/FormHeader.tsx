@@ -36,6 +36,7 @@ export function FormHeader({ form, tab, started, running = 0, notice }: { form: 
               {STATUS_LABEL[status]}
             </span>
             <span>{responsesLabel(form.responses)}</span>
+            {running ? <span className="tag warn">يجيب الآن {ar(running)}</span> : null}
             {form.courseName ? <span>{form.courseName}</span> : null}
           </p>
         </div>
@@ -50,7 +51,7 @@ export function FormHeader({ form, tab, started, running = 0, notice }: { form: 
               title={form.isOpen && running ? 'الإغلاق يمنع بدء محاولات جديدة، ومن يمتحن الآن يكمل حتى نهاية وقته.' : undefined}
             >
               {form.isOpen ? 'إغلاق النموذج' : 'فتح النموذج'}
-              {running ? <span className="cnt">يجيب الآن {ar(running)}</span> : null}
+              {form.isOpen && running ? <span className="cnt">يجيب الآن {ar(running)}</span> : null}
             </button>
           </form>
           <form action={duplicateFormAction}>

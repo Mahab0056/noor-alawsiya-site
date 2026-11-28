@@ -109,6 +109,7 @@ svg.qr { width: min(240px, 100%); height: auto; aspect-ratio: 1; border: 1px sol
 .fp-who { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .fp-saved { font-size: 13px; color: var(--mute); }
 .fp-again { display: grid; gap: 6px; justify-items: center; text-align: center; margin: 4px 0 14px; }
+.fp-again .hint { font-size: 13px; color: var(--mute); }
 .fp-timer { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; justify-content: center; background: var(--y); color: var(--k); border: 2px solid var(--k); border-radius: 14px; padding: 10px 14px; margin-bottom: 14px; font-weight: 600; box-shadow: var(--sh); }
 .fp-timer b { font-size: 20px; }
 .fp-timer.low { background: var(--bad); border-color: var(--bad); color: #fff; }

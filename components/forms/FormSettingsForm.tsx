@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from 'react';
 import { saveSettingsAction, type SettingsState } from '@/app/admin/forms/actions';
-import { LIMITS, type FormKind } from '@/lib/forms-rules';
+import { arCount, LIMITS, NOUN, type FormKind } from '@/lib/forms-rules';
 import { Field, fieldProps } from '../Field';
 
 export type SettingsValues = {
@@ -119,7 +119,7 @@ export function FormSettingsForm({ formId, initial, courses, locked, running = 0
                 <Field
                   id="timeLimit"
                   label="مدة الامتحان (دقيقة)"
-                  hint={running ? `يمتحن الآن ${running === 1 ? 'طالب' : `${running} طلاب`}: لا تتغيّر المدة حتى تنتهي محاولاتهم.` : 'فارغ: بلا وقت محدد.'}
+                  hint={running ? `يمتحن الآن ${arCount(running, NOUN.person)}: لا تتغيّر المدة حتى تنتهي المحاولات الجارية.` : 'فارغ: بلا وقت محدد.'}
                   error={errors.timeLimit}
                 >
                   <input {...fieldProps('timeLimit', { error: errors.timeLimit, hint: true, ltr: true })} inputMode="numeric" value={v.timeLimit} onChange={(e) => set('timeLimit', e.target.value)} maxLength={3} readOnly={running > 0} />
