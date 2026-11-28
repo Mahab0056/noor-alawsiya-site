@@ -16,7 +16,7 @@ const TABS: { key: string; label: string; test: (c: Course) => boolean }[] = [
   { key: 'all', label: 'كل الدورات', test: () => true },
   { key: 'open', label: 'القائمة', test: (c) => c.status === 'open' },
   { key: 'done', label: 'المتخرجة', test: (c) => c.status === 'done' },
-  { key: 'hidden', label: 'المخفية', test: (c) => !c.published },
+  { key: 'hidden', label: 'المخفية', test: (c) => !c.visible },
 ];
 
 export default function AdminCoursesPage({ searchParams }: PageProps<'/admin/courses'>) {
@@ -27,7 +27,7 @@ export default function AdminCoursesPage({ searchParams }: PageProps<'/admin/cou
   );
 }
 
-function Flag({ course, flag, on, label }: { course: Course; flag: 'published' | 'registration' | 'featured'; on: boolean; label: string }) {
+function Flag({ course, flag, on, label }: { course: Course; flag: 'visible' | 'registration' | 'featured'; on: boolean; label: string }) {
   return (
     <form action={courseFlagAction}>
       <input type="hidden" name="id" value={course.id} />
@@ -84,7 +84,7 @@ async function Courses({ searchParams }: Pick<PageProps<'/admin/courses'>, 'sear
           {shown.map((c) => {
             const i = courses.indexOf(c);
             return (
-              <li className={`qrow crow${c.published ? '' : ' off'}`} key={c.id}>
+              <li className={`qrow crow${c.visible ? '' : ' off'}`} key={c.id}>
                 <span className="qn">{ar(i + 1)}</span>
                 <div>
                   <Link className="cname" href={`/admin/courses/${c.id}`}>
@@ -92,7 +92,7 @@ async function Courses({ searchParams }: Pick<PageProps<'/admin/courses'>, 'sear
                   </Link>
                   <div className="qmeta">
                     <span className={`tag ${c.status === 'open' ? 'ok' : c.status === 'done' ? 'k' : ''}`}>{STATUS_NAME[c.status]}</span>
-                    {c.published ? null : <span className="tag bad">مخفية من الموقع</span>}
+                    {c.visible ? null : <span className="tag bad">مخفية من الموقع</span>}
                     {c.status === 'open' ? c.full ? <span className="tag warn">اكتمل العدد</span> : c.registrationOpen ? <span className="tag y">التسجيل مفتوح</span> : <span className="tag">التسجيل مغلق</span> : null}
                     {c.featured ? <span className="tag">في الرئيسية</span> : null}
                     {c.seats ? <span className="mute">مقبول {ar(c.accepted)} من {ar(c.seats)}</span> : null}
@@ -109,7 +109,7 @@ async function Courses({ searchParams }: Pick<PageProps<'/admin/courses'>, 'sear
                   <Link className="btn k sm" href={`/admin/courses/${c.id}`}>
                     تعديل
                   </Link>
-                  <Flag course={c} flag="published" on={!c.published} label={c.published ? 'إخفاء' : 'إظهار'} />
+                  <Flag course={c} flag="visible" on={!c.visible} label={c.visible ? 'إخفاء' : 'إظهار'} />
                   {c.status === 'open' ? <Flag course={c} flag="registration" on={!c.registrationOpen} label={c.registrationOpen ? 'إغلاق التسجيل' : 'فتح التسجيل'} /> : null}
                   {tab.key === 'all' ? (
                     <form action={moveCourseAction}>

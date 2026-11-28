@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: 'دورة جديدة', robots: { inde
 
 const EMPTY: CourseValues = {
   name: '', kind: '', kindLabel: '', teacher: '', teacherIds: [], place: '', start: '', schedule: '', seats: '',
-  status: 'open', note: '', graduates: '', published: true, registrationOpen: true, featured: false,
+  status: 'open', note: '', graduates: '', visible: true, registrationOpen: true, featured: false,
 };
 
 export default function NewCoursePage() {

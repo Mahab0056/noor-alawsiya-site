@@ -38,7 +38,7 @@ export async function listQuestions(db: Db, { includeInactive = false } = {}) {
 export async function listOpenCourses(db: Db) {
   const rows = await db.query<{ id: string; name: string; kind: string | null; teacher: string; place: string | null }>(
     `select c.id, c.name, c.kind, c.teacher, c.place from courses c
-     where c.published and c.status = 'open' and c.registration_open
+     where c.visible and c.status = 'open' and c.registration_open
        and (c.seats is null or c.seats > (select count(*) from registrations r where r.course_id = c.id and r.status = 'accepted'))
      order by c.position nulls last, c.id`
   );

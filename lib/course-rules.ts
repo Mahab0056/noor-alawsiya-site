@@ -39,7 +39,8 @@ export type CourseInput = {
   status: string;
   note: string;
   graduates: string;
-  published: boolean;
+  /** Shown on the public site (column `visible`). */
+  visible: boolean;
   registrationOpen: boolean;
   featured: boolean;
 };
@@ -57,7 +58,7 @@ export type CleanCourse = {
   status: CourseStatus;
   note: string | null;
   graduates: string | null;
-  published: boolean;
+  visible: boolean;
   registrationOpen: boolean;
   featured: boolean;
 };
@@ -102,7 +103,7 @@ export function validateCourse(input: CourseInput) {
     status: status ?? 'open',
     note: opt('note', input.note, 'الملاحظة'),
     graduates: opt('graduates', input.graduates, 'عدد المتخرجين'),
-    published: input.published,
+    visible: input.visible,
     registrationOpen: input.registrationOpen,
     featured: input.featured,
   };
@@ -111,14 +112,17 @@ export function validateCourse(input: CourseInput) {
 
 const HONORIFICS = ['الشيخ', 'الأستاذ', 'الأستاذة', 'السيد', 'القارئ', 'المقرئ', 'الحاج', 'الدكتور', 'الشيخة'];
 
-/** «الشيخ قاسم الكناني، الأستاذ ضياء اللامي» from the chosen teachers: the first word of the title, when it is an honorific. */
-export function teacherLine(teachers: { name: string; title: string }[]) {
-  return teachers
-    .map((t) => {
-      const first = t.title.trim().split(/\s+/)[0] ?? '';
-      return HONORIFICS.includes(first) ? `${first} ${t.name}` : t.name;
-    })
-    .join('، ');
+/**
+ * «الشيخ قاسم الكناني، الأستاذ ضياء اللامي» from the chosen teachers: the first word of the title, when it is an honorific.
+ * Never longer than a teacher line may be: teachers that do not fit are left out of the line (they stay linked).
+ */
+export function teacherLine(teachers: { name: string; title: string }[], max = LIMITS.teacher) {
+  const parts = teachers.map((t) => {
+    const first = t.title.trim().split(/\s+/)[0] ?? '';
+    return HONORIFICS.includes(first) ? `${first} ${t.name}` : t.name;
+  });
+  while (parts.length > 1 && parts.join('، ').length > max) parts.pop();
+  return parts.join('، ').slice(0, max);
 }
 
 export type TeacherInput = { name: string; title: string; specialty: string; published: boolean };
