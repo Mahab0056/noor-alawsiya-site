@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { saveItemAction, type ItemState } from '@/app/admin/forms/actions';
-import { canCarryPoints, isAutoScored, isChoice, isText, ITEM_KIND_LABEL, ITEM_KINDS, LIMITS, NO, YES, type FormKind, type ItemKind } from '@/lib/forms-rules';
+import { arNum, canCarryPoints, isAutoScored, isChoice, isText, ITEM_KIND_LABEL, ITEM_KINDS, LIMITS, NO, YES, type FormKind, type ItemKind } from '@/lib/forms-rules';
 import { Field, fieldProps } from '../Field';
 
 export type EditableItem = { id: number; kind: ItemKind; label: string; options: string[]; required: boolean; correct: string[]; points: number };
@@ -65,7 +65,7 @@ export function ItemEditor({ formId, formKind, item, locked }: { formId: number;
       </Field>
 
       {isChoice(d.kind) ? (
-        <Field id="options" label="الخيارات" hint={`كل خيار في سطر، من خيارين إلى ${LIMITS.options} خياراً.`} required>
+        <Field id="options" label="الخيارات" hint={`كل خيار في سطر، من خيارين إلى ${arNum(LIMITS.options)} خياراً.`} required>
           <textarea {...fieldProps('options', { hint: true, required: true })} rows={4} value={d.options} onChange={(e) => set({ options: e.target.value })} maxLength={3000} />
         </Field>
       ) : null}

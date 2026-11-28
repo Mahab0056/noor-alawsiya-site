@@ -7,11 +7,11 @@ import { AdminShell } from '@/components/AdminShell';
 import { FormHeader } from '@/components/forms/FormHeader';
 import { Icon } from '@/components/Icon';
 import { countRequests } from '@/lib/admin';
-import { ar, countOf } from '@/lib/data';
+import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
 import { getForm, getResponse, listResponses, MAX_LISTED, summarize, type ResponseRow } from '@/lib/forms';
 import { refusalText } from '@/lib/forms-messages';
-import { answerText, formatDateTime, GRACE_MS, isAutoScored, isText, ITEM_KIND_LABEL, parseId, RATING_ENDS, RATING_MAX } from '@/lib/forms-rules';
+import { answerText, arCount, formatDateTime, GRACE_MS, isAutoScored, isText, ITEM_KIND_LABEL, NOUN, parseId, RATING_ENDS, RATING_MAX } from '@/lib/forms-rules';
 import { requireAdmin } from '@/lib/session';
 import '../../../../surveys.css';
 
@@ -283,7 +283,7 @@ async function Results({ params, searchParams }: Pick<PageProps<'/admin/forms/[i
                   {ar(i + 1)}. {s.label}
                 </b>
                 <span className="mute">
-                  {ITEM_KIND_LABEL[s.kind]} · {s.answered === 0 ? 'لم يُجب أحد' : `أجاب ${countOf(s.answered, 'أشخاص', 'شخص')}`}
+                  {ITEM_KIND_LABEL[s.kind]} · {s.answered === 0 ? 'لم يُجب أحد' : `أجاب ${arCount(s.answered, NOUN.person)}`}
                   {s.correctCount !== null && s.answered ? ` · إجابة صحيحة: ${ar(s.correctCount)} (${pct((s.correctCount / s.answered) * 100)})` : ''}
                 </span>
               </div>
@@ -301,7 +301,7 @@ async function Results({ params, searchParams }: Pick<PageProps<'/admin/forms/[i
                   {s.options.map((o) => (
                     <li key={o.label} className={o.correct ? 'right' : undefined}>
                       <span className="bl">
-                        {o.label}
+                        {s.kind === 'rating' ? ar(Number(o.label)) : o.label}
                         {o.correct ? <span className="vh"> (الإجابة الصحيحة)</span> : null}
                         {o.correct ? <Icon name="check" size="s" /> : null}
                       </span>

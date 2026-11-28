@@ -8,11 +8,11 @@ import { FormHeader } from '@/components/forms/FormHeader';
 import { FormSettingsForm } from '@/components/forms/FormSettingsForm';
 import { ItemEditor } from '@/components/forms/ItemEditor';
 import { countRequests } from '@/lib/admin';
-import { ar, countOf } from '@/lib/data';
+import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
 import { getForm, listCourses } from '@/lib/forms';
 import { refusalText } from '@/lib/forms-messages';
-import { isAutoScored, isChoice, isText, ITEM_KIND_LABEL, parseId, toBaghdadInput } from '@/lib/forms-rules';
+import { arCount, isAutoScored, isChoice, isText, ITEM_KIND_LABEL, NOUN, parseId, toBaghdadInput } from '@/lib/forms-rules';
 import { requireAdmin } from '@/lib/session';
 import '../../../surveys.css';
 
@@ -61,7 +61,7 @@ async function Editor({ params, searchParams }: Pick<PageProps<'/admin/forms/[id
           <div className="ch">
             <h2>الأسئلة</h2>
             <span className="mute sp">
-              {form.items.length === 0 ? 'لا أسئلة بعد' : countOf(form.items.length, 'أسئلة', 'سؤال')}
+              {form.items.length === 0 ? 'لا أسئلة بعد' : arCount(form.items.length, NOUN.question)}
               {exam && total > 0 ? ` · مجموع الدرجات ${ar(total)}` : ''}
             </span>
           </div>
@@ -75,12 +75,12 @@ async function Editor({ params, searchParams }: Pick<PageProps<'/admin/forms/[id
                   <div className="qmeta">
                     <span className="tag">{ITEM_KIND_LABEL[q.kind]}</span>
                     {q.required ? <span className="tag y">مطلوب</span> : null}
-                    {exam && q.points > 0 ? <span className="tag k">{countOf(q.points, 'درجات', 'درجة')}</span> : null}
+                    {exam && q.points > 0 ? <span className="tag k">{arCount(q.points, NOUN.point)}</span> : null}
                     {exam && isAutoScored(q.kind) && q.points === 0 ? <span className="tag warn">بلا درجة</span> : null}
                     {isChoice(q.kind) ? <span className="mute">{q.options.join('، ')}</span> : null}
                     {exam && q.correct.length ? <span className="ok-t">الصحيح: {q.correct.join('، ')}</span> : null}
                     {exam && isText(q.kind) && q.points > 0 ? <span className="mute">يُصحَّح يدوياً</span> : null}
-                    {q.answers > 0 ? <span className="mute">{countOf(q.answers, 'إجابات', 'إجابة')}</span> : null}
+                    {q.answers > 0 ? <span className="mute">{arCount(q.answers, NOUN.response)}</span> : null}
                   </div>
                 </div>
                 <div className="sp">
@@ -110,7 +110,7 @@ async function Editor({ params, searchParams }: Pick<PageProps<'/admin/forms/[id
               </li>
             ))}
           </ol>
-          {unmarked > 0 ? <p className="qfoot warn-t">{countOf(unmarked, 'أسئلة اختيار', 'سؤال اختيار')} بلا درجة: لن تدخل في النتيجة.</p> : null}
+          {unmarked > 0 ? <p className="qfoot warn-t">أسئلة اختيار بلا درجة ({ar(unmarked)}): لا تدخل في النتيجة.</p> : null}
           {form.started > 0 ? (
             <p className="qfoot mute">وصلت إجابات على هذا النموذج: السؤال الذي عليه إجابات لا يُحذف ولا يتغيّر نوعه. للتغيير الكبير انسخ النموذج.</p>
           ) : null}

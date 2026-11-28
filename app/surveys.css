@@ -70,6 +70,7 @@ svg.qr { width: min(240px, 100%); height: auto; aspect-ratio: 1; border: 1px sol
 .samples li { white-space: pre-line; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
+  .kpi b.kd { font-size: 13.5px; }
   .fgrid { grid-template-columns: 1fr; }
   .fbtns { width: 100%; }
   .fbtns .btn, .fbtns .confirm { flex: 1; }

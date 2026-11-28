@@ -1,13 +1,13 @@
 import Link from 'next/link';
 import { deleteFormAction, duplicateFormAction, toggleOpenAction } from '@/app/admin/forms/actions';
-import { ar, countOf } from '@/lib/data';
+import { ar } from '@/lib/data';
 import type { FormSummary } from '@/lib/forms';
-import { FORM_KIND_LABEL, formStatus, STATUS_LABEL, STATUS_TAG } from '@/lib/forms-rules';
+import { arCount, FORM_KIND_LABEL, formStatus, NOUN, STATUS_LABEL, STATUS_TAG } from '@/lib/forms-rules';
 import { Icon } from '../Icon';
 
 type Tab = 'build' | 'send' | 'results';
 
-export const responsesLabel = (n: number) => (n === 0 ? 'لا إجابات بعد' : countOf(n, 'إجابات', 'إجابة'));
+export const responsesLabel = (n: number) => (n === 0 ? 'لا إجابات بعد' : arCount(n, NOUN.response));
 
 /** Title, state and the form-wide buttons, then the three tabs of a form. */
 export function FormHeader({ form, tab, started, notice }: { form: FormSummary; tab: Tab; started: number; notice?: string | null }) {

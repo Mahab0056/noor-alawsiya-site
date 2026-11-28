@@ -26,7 +26,7 @@ import {
   summarize,
   updateFormSettings,
 } from '@/lib/forms';
-import { fromBaghdadInput, GRACE_MS, NO, scoreAnswer, toBaghdadInput, totals, validateAnswers, validateItem, validateSettings, YES, type ItemInput, type SettingsInput } from '@/lib/forms-rules';
+import { arCount, clock, fromBaghdadInput, GRACE_MS, NO, NOUN, scoreAnswer, toBaghdadInput, totals, validateAnswers, validateItem, validateSettings, YES, type ItemInput, type SettingsInput } from '@/lib/forms-rules';
 import { qrMatrix, qrSvg } from '@/lib/qr';
 import { formMessage, whatsappLink, whatsappNumber } from '@/lib/whatsapp';
 
@@ -486,6 +486,17 @@ test('Baghdad times round-trip through the date fields', () => {
   assert.equal(fromBaghdadInput('2026-02-30T10:00'), 'invalid');
   assert.equal(fromBaghdadInput(''), null);
   assert.ok(validateSettings(settings({ opensAt: '2026-12-02T10:00', closesAt: '2026-12-01T10:00' })).errors.closesAt);
+});
+
+test('counts read as Arabic counts them, in Arabic-Indic digits', () => {
+  assert.deepEqual([1, 2, 3, 10, 11, 99, 100, 103].map((n) => arCount(n, NOUN.question)), ['سؤال واحد', 'سؤالان', '٣ أسئلة', '١٠ أسئلة', '١١ سؤالاً', '٩٩ سؤالاً', '١٠٠ سؤال', '١٠٣ أسئلة']);
+  assert.equal(arCount(2, NOUN.point), 'درجتان');
+  assert.equal(arCount(10, NOUN.minute), '١٠ دقائق');
+  assert.equal(clock(9 * 60_000 + 58_000), '٩:٥٨');
+  assert.equal(clock(65 * 60_000), '١:٠٥:٠٠');
+  assert.equal(clock(-5), '٠:٠٠');
+  const tooLong = validateItem(item({ kind: 'single', options: ['أ', 'ب'], label: 'ط'.repeat(301) }), 'survey');
+  assert.ok('error' in tooLong && !/\d/.test(tooLong.error), 'limits are written in Arabic-Indic digits');
 });
 
 test('WhatsApp: Iraqi numbers in the wa.me form, and a message with the title and the link only', () => {

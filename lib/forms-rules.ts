@@ -85,22 +85,22 @@ export function validateItem(input: ItemInput, formKind: FormKind): { error: str
   if (!ITEM_KINDS.includes(input.kind)) return { error: 'اختر نوع السؤال.' };
   const label = input.label.trim().replace(/[ \t]+/g, ' ');
   if (label.length < 2) return { error: 'اكتب نص السؤال.' };
-  if (label.length > LIMITS.label) return { error: `نص السؤال أطول من ${LIMITS.label} حرف.` };
+  if (label.length > LIMITS.label) return { error: `نص السؤال أطول من ${arNum(LIMITS.label)} حرف.` };
 
   let options: string[] = [];
   if (isChoice(input.kind)) {
     options = input.options.map((o) => o.trim().replace(/\s+/g, ' ')).filter(Boolean);
     if (options.length < 2) return { error: 'أضف خيارين على الأقل، كل خيار في سطر.' };
-    if (options.length > LIMITS.options) return { error: `الحد الأقصى ${LIMITS.options} خياراً.` };
+    if (options.length > LIMITS.options) return { error: `الحد الأقصى ${arNum(LIMITS.options)} خياراً.` };
     if (new Set(options).size !== options.length) return { error: 'يوجد خيار مكرر.' };
-    if (options.some((o) => o.length > LIMITS.option)) return { error: `أحد الخيارات أطول من ${LIMITS.option} حرف.` };
+    if (options.some((o) => o.length > LIMITS.option)) return { error: `أحد الخيارات أطول من ${arNum(LIMITS.option)} حرف.` };
   }
 
   let points = 0;
   let correct: string[] = [];
   if (formKind === 'exam' && canCarryPoints(input.kind)) {
     points = Number.isInteger(input.points) ? input.points : NaN;
-    if (!(points >= 0 && points <= LIMITS.points)) return { error: `درجة السؤال عدد صحيح من ٠ إلى ${LIMITS.points}.` };
+    if (!(points >= 0 && points <= LIMITS.points)) return { error: `درجة السؤال عدد صحيح من ٠ إلى ${arNum(LIMITS.points)}.` };
     if (isAutoScored(input.kind) && points > 0) {
       const offered = optionsOf({ kind: input.kind, options });
       correct = [...new Set(input.correct.map((c) => c.trim().replace(/\s+/g, ' ')))].filter((c) => offered.includes(c));
@@ -151,9 +151,9 @@ export function validateSettings(input: SettingsInput): { errors: FieldErrors; c
   const kind: FormKind = FORM_KINDS.includes(input.kind) ? input.kind : 'survey';
   const title = input.title.trim().replace(/\s+/g, ' ');
   if (title.length < 3) errors.title = 'اكتب عنواناً من ثلاثة أحرف على الأقل.';
-  else if (title.length > LIMITS.title) errors.title = `العنوان أطول من ${LIMITS.title} حرف.`;
+  else if (title.length > LIMITS.title) errors.title = `العنوان أطول من ${arNum(LIMITS.title)} حرف.`;
   const description = input.description.trim().replace(/\r\n/g, '\n');
-  if (description.length > LIMITS.description) errors.description = `الوصف أطول من ${LIMITS.description} حرف.`;
+  if (description.length > LIMITS.description) errors.description = `الوصف أطول من ${arNum(LIMITS.description)} حرف.`;
 
   const opensAt = fromBaghdadInput(input.opensAt);
   const closesAt = fromBaghdadInput(input.closesAt);
@@ -170,7 +170,7 @@ export function validateSettings(input: SettingsInput): { errors: FieldErrors; c
     const t = latin(input.timeLimit.trim());
     timeLimitMinutes = t === '' ? null : Number(t);
     if (timeLimitMinutes !== null && (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes < 1 || timeLimitMinutes > LIMITS.timeLimit))
-      errors.timeLimit = `المدة بالدقائق، من ١ إلى ${LIMITS.timeLimit}، أو اتركها فارغة.`;
+      errors.timeLimit = `المدة بالدقائق، من ١ إلى ${arNum(LIMITS.timeLimit)}، أو اتركها فارغة.`;
   }
 
   return {
@@ -220,14 +220,33 @@ export const formatDateTime = (d: Date) => DATE_TIME.format(d);
 const AR = new Intl.NumberFormat('ar-EG', { useGrouping: false });
 export const arNum = (n: number) => AR.format(n);
 
-/** Minutes and seconds left, in Arabic-Indic digits: «١٢:٠٥». */
+export type Noun = { one: string; two: string; few: string; many: string; single: string };
+
+/** A number with its noun as Arabic counts it: «سؤال واحد»، «سؤالان»، «٣ أسئلة»، «١١ سؤالاً»، «١٠٠ سؤال». */
+export function arCount(n: number, w: Noun) {
+  if (n === 1) return w.one;
+  if (n === 2) return w.two;
+  const r = n % 100;
+  return `${AR.format(n)} ${r >= 3 && r <= 10 ? w.few : r >= 11 ? w.many : w.single}`;
+}
+
+export const NOUN = {
+  form: { one: 'نموذج واحد', two: 'نموذجان', few: 'نماذج', many: 'نموذجاً', single: 'نموذج' },
+  question: { one: 'سؤال واحد', two: 'سؤالان', few: 'أسئلة', many: 'سؤالاً', single: 'سؤال' },
+  point: { one: 'درجة واحدة', two: 'درجتان', few: 'درجات', many: 'درجة', single: 'درجة' },
+  minute: { one: 'دقيقة واحدة', two: 'دقيقتان', few: 'دقائق', many: 'دقيقة', single: 'دقيقة' },
+  response: { one: 'إجابة واحدة', two: 'إجابتان', few: 'إجابات', many: 'إجابة', single: 'إجابة' },
+  person: { one: 'شخص واحد', two: 'شخصان', few: 'أشخاص', many: 'شخصاً', single: 'شخص' },
+} satisfies Record<string, Noun>;
+
+/** Minutes and seconds left, in Arabic-Indic digits: «١٢:٠٥», «٩:٥٨». */
 export function clock(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
   const two = (n: number) => AR.format(n).padStart(2, '٠');
-  return h > 0 ? `${AR.format(h)}:${two(m)}:${two(sec)}` : `${two(m)}:${two(sec)}`;
+  return h > 0 ? `${AR.format(h)}:${two(m)}:${two(sec)}` : `${AR.format(m)}:${two(sec)}`;
 }
 
 // ---------------------------------------------------------------- answering
@@ -268,7 +287,7 @@ export function validateAnswers(items: PublicItem[], raw: RawAnswers, { skipRequ
     } else {
       const max = item.kind === 'short_text' ? LIMITS.shortAnswer : LIMITS.longAnswer;
       const text = (typeof value === 'string' ? value : trimmed[0]).trim().replace(/\r\n/g, '\n');
-      if (text.length > max) errors[key] = `الإجابة أطول من ${max} حرف.`;
+      if (text.length > max) errors[key] = `الإجابة أطول من ${arNum(max)} حرف.`;
       else clean.set(item.id, text);
     }
   }

@@ -7,10 +7,9 @@ import { responsesLabel } from '@/components/forms/FormHeader';
 import { NewFormForm } from '@/components/forms/NewFormForm';
 import { Icon } from '@/components/Icon';
 import { countRequests } from '@/lib/admin';
-import { countOf } from '@/lib/data';
 import { getDb } from '@/lib/db';
 import { listForms, purgeOldResponses } from '@/lib/forms';
-import { FORM_KIND_LABEL, formStatus, STATUS_LABEL, STATUS_TAG } from '@/lib/forms-rules';
+import { arCount, FORM_KIND_LABEL, formStatus, NOUN, STATUS_LABEL, STATUS_TAG } from '@/lib/forms-rules';
 import { requireAdmin } from '@/lib/session';
 import { formUrl, siteOrigin } from '@/lib/site';
 import '../../surveys.css';
@@ -48,7 +47,7 @@ async function Forms({ searchParams }: Pick<PageProps<'/admin/forms'>, 'searchPa
       <div className="row">
         <div className="card">
           <div className="ch">
-            <h2>{forms.length === 0 ? 'لا نماذج بعد' : countOf(forms.length, 'نماذج', 'نموذج')}</h2>
+            <h2>{forms.length === 0 ? 'لا نماذج بعد' : arCount(forms.length, NOUN.form)}</h2>
           </div>
           {forms.length === 0 ? <p className="empty">أنشئ أول استبيان أو امتحان من البطاقة المجاورة.</p> : null}
           <ol className="qlist">
