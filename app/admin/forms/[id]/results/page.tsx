@@ -2,14 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { deleteResponseAction, gradeAction } from '@/app/admin/forms/actions';
+import { deleteResponseAction, gradeAction, resetAttemptAction } from '@/app/admin/forms/actions';
 import { AdminShell } from '@/components/AdminShell';
 import { FormHeader } from '@/components/forms/FormHeader';
 import { Icon } from '@/components/Icon';
 import { countRequests } from '@/lib/admin';
 import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
-import { getForm, getResponse, listResponses, MAX_LISTED, summarize, type ResponseRow } from '@/lib/forms';
+import { purgeOldResponses, getForm, getResponse, listResponses, MAX_LISTED, summarize, type ResponseRow } from '@/lib/forms';
 import { refusalText } from '@/lib/forms-messages';
 import { answerText, arCount, formatDateTime, GRACE_MS, isAutoScored, isText, ITEM_KIND_LABEL, NOUN, parseId, RATING_ENDS, RATING_MAX } from '@/lib/forms-rules';
 import { requireAdmin } from '@/lib/session';
@@ -43,6 +43,7 @@ async function Results({ params, searchParams }: Pick<PageProps<'/admin/forms/[i
   const formId = parseId(id);
   if (!formId) notFound();
   const db = await getDb();
+  await purgeOldResponses(db);
   const [form, counts, responses] = await Promise.all([getForm(db, formId), countRequests(db), listResponses(db, formId)]);
   if (!form) notFound();
   const openId = parseId(sp.r);
@@ -59,10 +60,14 @@ async function Results({ params, searchParams }: Pick<PageProps<'/admin/forms/[i
 
   return (
     <AdminShell admin={admin} current="forms" pending={counts.pending}>
-      <FormHeader form={form} tab="results" started={form.started} notice={refusalText(sp.e)} />
+      <FormHeader form={form} tab="results" started={form.started} running={form.running} notice={refusalText(sp.e)} />
       {sp.removed === '1' ? (
         <p className="alert ok" role="status">
           حُذفت الإجابة نهائياً.
+        </p>
+      ) : sp.reset === '1' ? (
+        <p className="alert ok" role="status">
+          أُعيدت المحاولة: يستطيع الطالب أن يبدأ الامتحان من جديد.
         </p>
       ) : null}
 
@@ -153,6 +158,7 @@ async function Results({ params, searchParams }: Pick<PageProps<'/admin/forms/[i
                       </span>
                     ) : null}
                     <ResultTag r={r} now={now} />
+                    {r.fromAccount ? <span className="tag y">من حساب الطالب</span> : null}
                   </div>
                 </div>
                 <div className="sp">
@@ -178,6 +184,16 @@ async function Results({ params, searchParams }: Pick<PageProps<'/admin/forms/[i
               </div>
               <ResultTag r={open} now={now} />
             </div>
+            {open.fromAccount ? (
+              <p className="alert info" style={{ margin: '12px 22px 0' }}>
+                أُرسلت من حساب الطالب في الموقع، بالاسم والرقم المسجّلين فيه.
+              </p>
+            ) : null}
+            {!open.submittedAt && open.answers.some((a) => a.answer !== undefined) ? (
+              <p className="alert info" style={{ margin: '12px 22px 0' }}>
+                الإجابات أدناه محفوظة حتى الآن ولم تُسلَّم بعد. تُسلَّم كما هي عند انتهاء الوقت.
+              </p>
+            ) : null}
             {sp.graded === '1' ? (
               <p className="alert ok" role="status" style={{ margin: '12px 22px 0' }}>
                 حُفظ التصحيح.
@@ -251,6 +267,19 @@ async function Results({ params, searchParams }: Pick<PageProps<'/admin/forms/[i
               </form>
             ) : null}
             <div className="ft">
+              {!open.submittedAt ? (
+                <details className="confirm">
+                  <summary className="btn w sm">إعادة المحاولة</summary>
+                  <form action={resetAttemptAction}>
+                    <input type="hidden" name="formId" value={form.id} />
+                    <input type="hidden" name="responseId" value={open.id} />
+                    <p>تُحذف هذه المحاولة وما حُفظ فيها، فيستطيع الطالب أن يبدأ الامتحان من جديد من أي متصفح، بوقت كامل.</p>
+                    <button className="btn no sm" type="submit">
+                      تأكيد إعادة المحاولة
+                    </button>
+                  </form>
+                </details>
+              ) : null}
               <details className="confirm">
                 <summary className="btn no sm">حذف هذه الإجابة</summary>
                 <form action={deleteResponseAction}>

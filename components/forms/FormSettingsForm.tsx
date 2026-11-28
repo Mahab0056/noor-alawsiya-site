@@ -20,8 +20,11 @@ export type SettingsValues = {
   showAnswers: boolean;
 };
 
-/** locked: answers have arrived, so the type and the anonymity stay as they are. */
-export function FormSettingsForm({ formId, initial, courses, locked }: { formId: number; initial: SettingsValues; courses: { id: number; name: string; teacher: string }[]; locked: boolean }) {
+/**
+ * locked: answers have arrived, so the type and the anonymity stay as they are.
+ * running: timed attempts in progress, during which the time limit stays as it is.
+ */
+export function FormSettingsForm({ formId, initial, courses, locked, running = 0 }: { formId: number; initial: SettingsValues; courses: { id: number; name: string; teacher: string }[]; locked: boolean; running?: number }) {
   const [v, setV] = useState(initial);
   const [state, action, pending] = useActionState<SettingsState, FormData>(saveSettingsAction, undefined);
   const errors = state?.errors ?? {};
@@ -99,7 +102,7 @@ export function FormSettingsForm({ formId, initial, courses, locked }: { formId:
               <span>
                 استبيان مجهول الهوية
                 <small className="hint d">
-                  لا يُطلب الاسم ولا يُحفظ رقم الهاتف. إن كان خيار «إجابة واحدة لكل رقم» مفعّلاً يُطلب الرقم لمنع التكرار فقط ويُحفظ بصمةً لا تُقرأ.
+                  لا يُطلب الاسم، ولا يظهر رقم الهاتف للإدارة. إن كان خيار «إجابة واحدة لكل رقم» مفعّلاً يُطلب الرقم لمنع التكرار فقط، ويُحفظ بصمةً مشفّرة تُمحى عند إغلاق الاستبيان.
                   {locked ? ' وصلت إجابات، فلا يتغيّر هذا الخيار.' : ''}
                 </small>
               </span>
@@ -113,8 +116,13 @@ export function FormSettingsForm({ formId, initial, courses, locked }: { formId:
                 <Field id="passPercent" label="درجة النجاح (٪)" hint="نسبة من مجموع الدرجات." error={errors.passPercent}>
                   <input {...fieldProps('passPercent', { error: errors.passPercent, hint: true, ltr: true })} inputMode="numeric" value={v.passPercent} onChange={(e) => set('passPercent', e.target.value)} maxLength={3} />
                 </Field>
-                <Field id="timeLimit" label="مدة الامتحان (دقيقة)" hint="فارغ: بلا وقت محدد." error={errors.timeLimit}>
-                  <input {...fieldProps('timeLimit', { error: errors.timeLimit, hint: true, ltr: true })} inputMode="numeric" value={v.timeLimit} onChange={(e) => set('timeLimit', e.target.value)} maxLength={3} />
+                <Field
+                  id="timeLimit"
+                  label="مدة الامتحان (دقيقة)"
+                  hint={running ? `يمتحن الآن ${running === 1 ? 'طالب' : `${running} طلاب`}: لا تتغيّر المدة حتى تنتهي محاولاتهم.` : 'فارغ: بلا وقت محدد.'}
+                  error={errors.timeLimit}
+                >
+                  <input {...fieldProps('timeLimit', { error: errors.timeLimit, hint: true, ltr: true })} inputMode="numeric" value={v.timeLimit} onChange={(e) => set('timeLimit', e.target.value)} maxLength={3} readOnly={running > 0} />
                 </Field>
               </div>
               <label className="opt">
@@ -123,7 +131,10 @@ export function FormSettingsForm({ formId, initial, courses, locked }: { formId:
               </label>
               <label className="opt">
                 <input type="checkbox" name="showAnswers" checked={v.showScore && v.showAnswers} onChange={(e) => set('showAnswers', e.target.checked)} disabled={!v.showScore} />
-                يرى الطالب الإجابات الصحيحة بعد التسليم
+                <span>
+                  يرى الطالب الإجابات الصحيحة
+                  <small className="hint d">تظهر له بعد موعد الانتهاء، أو بعد إغلاق الامتحان إن لم يُحدَّد موعد، حتى لا تصل إلى من لم يمتحن بعد. الدرجة تظهر فور التسليم.</small>
+                </span>
               </label>
             </>
           ) : null}

@@ -10,7 +10,7 @@ import { Icon } from '@/components/Icon';
 import { countRequests } from '@/lib/admin';
 import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
-import { getForm, listCourseStudents } from '@/lib/forms';
+import { purgeOldResponses, getForm, listCourseStudents } from '@/lib/forms';
 import { refusalText } from '@/lib/forms-messages';
 import { formatDateTime, formStatus, parseId, STATUS_LABEL } from '@/lib/forms-rules';
 import { qrSvgParts } from '@/lib/qr';
@@ -37,6 +37,7 @@ async function Send({ params, searchParams }: Pick<PageProps<'/admin/forms/[id]/
   const formId = parseId(id);
   if (!formId) notFound();
   const db = await getDb();
+  await purgeOldResponses(db);
   const [form, counts, students, origin] = await Promise.all([getForm(db, formId), countRequests(db), listCourseStudents(db, formId), siteOrigin()]);
   if (!form) notFound();
   const url = formUrl(origin, form.token);
@@ -48,7 +49,7 @@ async function Send({ params, searchParams }: Pick<PageProps<'/admin/forms/[id]/
 
   return (
     <AdminShell admin={admin} current="forms" pending={counts.pending}>
-      <FormHeader form={form} tab="send" started={form.started} notice={refusalText(sp.e)} />
+      <FormHeader form={form} tab="send" started={form.started} running={form.running} notice={refusalText(sp.e)} />
       {status !== 'open' ? (
         <p className="alert info">
           النموذج «{STATUS_LABEL[status]}» الآن: من يفتح الرابط يرى رسالة بذلك ولا يستطيع الإجابة.

@@ -10,7 +10,7 @@ type Tab = 'build' | 'send' | 'results';
 export const responsesLabel = (n: number) => (n === 0 ? 'لا إجابات بعد' : arCount(n, NOUN.response));
 
 /** Title, state and the form-wide buttons, then the three tabs of a form. */
-export function FormHeader({ form, tab, started, notice }: { form: FormSummary; tab: Tab; started: number; notice?: string | null }) {
+export function FormHeader({ form, tab, started, running = 0, notice }: { form: FormSummary; tab: Tab; started: number; running?: number; notice?: string | null }) {
   const status = formStatus(form);
   const base = `/admin/forms/${form.id}`;
   const tabs: { key: Tab; href: string; label: string; count?: number }[] = [
@@ -44,8 +44,13 @@ export function FormHeader({ form, tab, started, notice }: { form: FormSummary; 
             <input type="hidden" name="formId" value={form.id} />
             <input type="hidden" name="open" value={form.isOpen ? '0' : '1'} />
             <input type="hidden" name="back" value={tab === 'build' ? '' : tab} />
-            <button className={`btn sm ${form.isOpen ? 'no' : 'ok'}`} type="submit">
+            <button
+              className={`btn sm ${form.isOpen ? 'no' : 'ok'}`}
+              type="submit"
+              title={form.isOpen && running ? 'الإغلاق يمنع بدء محاولات جديدة، ومن يمتحن الآن يكمل حتى نهاية وقته.' : undefined}
+            >
               {form.isOpen ? 'إغلاق النموذج' : 'فتح النموذج'}
+              {running ? <span className="cnt">يجيب الآن {ar(running)}</span> : null}
             </button>
           </form>
           <form action={duplicateFormAction}>
