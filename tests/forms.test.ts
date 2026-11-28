@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { createAdmin } from '@/lib/accounts';
 import { BOM, csvCell, spacedPhone } from '@/lib/csv';
 import { resetDbForTests, type Db } from '@/lib/db';
-import { allowFormSubmit, findAttempt, getPublicForm, startAttempt, submitResponse } from '@/lib/form-public';
+import { countSubmit, findAttempt, getPublicForm, MAX_PER_IP_HOUR, MAX_PER_PHONE_HOUR, resultOfResponse, saveDraft, startAttempt, submitResponse, toRunnerForm, underLimits } from '@/lib/form-public';
 import {
   createForm,
   deleteForm,
@@ -20,13 +20,14 @@ import {
   listCourseStudents,
   listResponses,
   moveItem,
+  resetAttempt,
   saveItem,
   setFormOpen,
   setInviteSent,
   summarize,
   updateFormSettings,
 } from '@/lib/forms';
-import { arCount, clock, fromBaghdadInput, GRACE_MS, NO, NOUN, scoreAnswer, toBaghdadInput, totals, validateAnswers, validateItem, validateSettings, YES, type ItemInput, type SettingsInput } from '@/lib/forms-rules';
+import { arCount, clock, fromBaghdadInput, GRACE_MS, NO, NOUN, scoreAnswer, shouldAutoSubmit, toBaghdadInput, totals, validateAnswers, validateItem, validateSettings, YES, type ItemInput, type SettingsInput } from '@/lib/forms-rules';
 import { qrMatrix, qrSvg } from '@/lib/qr';
 import { formMessage, whatsappLink, whatsappNumber } from '@/lib/whatsapp';
 
@@ -156,6 +157,8 @@ test('an anonymous survey stores no name and no phone, yet keeps to one response
   assert.ok(row.phone_key && !row.phone_key.includes(p.slice(1)));
   const again = await submitResponse(db, s.token, { name: '', phone: p, ip: IP, student: nobody, answers: answer(s.q, { single: 'متوسط' }) });
   assert.ok(!again.ok && again.reason === 'duplicate');
+  await setFormOpen(db, adminId, s.id, false); // review 13: closed, it forgets the fingerprints
+  assert.deepEqual(await db.query('select phone_key, dedupe_key from form_responses where form_id = $1', [s.id]), [{ phone_key: null, dedupe_key: null }]);
 
   // Without the one-response rule, an anonymous survey asks nothing personal at all.
   const open = await survey({ anonymous: true, onePerPhone: false });
@@ -252,7 +255,12 @@ test('an exam is marked on hand-in; text answers wait for the admin, then pass o
   assert.equal(r.result.maxScore, 10);
   assert.equal(r.result.needsGrading, true);
   assert.equal(r.result.passed, null);
-  assert.deepEqual(r.result.review?.map((x) => [x.isCorrect, x.correct]), [[true, 'إقلاب'], [true, 'ق، ط، د'], [false, YES]]);
+  assert.equal(r.result.review, undefined, 'the correct answers wait until the exam is closed');
+  assert.deepEqual(r.result.answersLater, { at: null });
+  await setFormOpen(db, adminId, e.id, false);
+  const shown = await resultOfResponse(db, e.token, (await findAttempt(db, e.id, r.secret))!.responseId);
+  assert.deepEqual(shown?.review?.map((x) => [x.isCorrect, x.correct]), [[true, 'إقلاب'], [true, 'ق، ط، د'], [false, YES]]);
+  await setFormOpen(db, adminId, e.id, true);
 
   const [row] = await listResponses(db, e.id);
   await assert.rejects(gradeResponse(db, adminId, e.id, row.id, new Map([[e.q.text, 5]])), (x: FormError) => x.code === 'invalid', 'not above the question worth');
@@ -310,16 +318,15 @@ test('a timed exam: the clock runs on the server from the start, and late answer
   const [stored] = await db.query<{ attempt_hash: string }>('select attempt_hash from form_responses where form_id = $1', [e.id]);
   assert.notEqual(stored.attempt_hash, start.secret, 'only a hash of the secret is stored');
 
-  // Starting again with the same name and phone continues the same attempt and the same deadline; the first browser loses it.
-  const again = await startAttempt(db, e.token, who('طالب مؤقت', p), new Date(t0.getTime() + 5 * 60_000));
+  // The same browser pressing start again keeps its attempt, its secret and its deadline.
+  const again = await startAttempt(db, e.token, { ...who('طالب مؤقت', p), secret: start.secret }, new Date(t0.getTime() + 5 * 60_000));
   assert.ok(again.ok);
+  assert.equal(again.secret, start.secret);
   assert.equal(again.deadline.getTime(), start.deadline.getTime());
-  assert.equal(await findAttempt(db, e.id, start.secret, t0), null);
-  assert.deepEqual(await startAttempt(db, e.token, who('اسم آخر تماماً', p), t0), { ok: false, reason: 'started-elsewhere' });
 
   const late = new Date(start.deadline.getTime() + GRACE_MS + 1000);
-  assert.deepEqual(await submitResponse(db, e.token, { ...who(), secret: again.secret, answers: answer(e.q, { single: 'إقلاب' }) }, late), { ok: false, reason: 'expired' });
-  assert.equal((await findAttempt(db, e.id, again.secret, late))?.state, 'expired');
+  assert.deepEqual(await submitResponse(db, e.token, { ...who(), secret: start.secret, answers: answer(e.q, { single: 'إقلاب' }) }, late), { ok: false, reason: 'expired' });
+  assert.equal((await findAttempt(db, e.id, start.secret, late))?.state, 'expired', 'nothing was saved, so nothing is handed in');
   assert.deepEqual(await startAttempt(db, e.token, who('طالب مؤقت', p), late), { ok: false, reason: 'duplicate' }, 'one attempt per phone');
 
   // Another student hands in just inside the grace after the deadline; the page sent it at zero, so empty required questions are fine.
@@ -336,25 +343,218 @@ test('a timed exam: the clock runs on the server from the start, and late answer
   assert.equal(rows.filter((x) => x.submittedAt).length, 1);
 });
 
-test('the deadline never runs past the closing time, and an admin closing the form stops hand-ins', async () => {
+test('review 1: a timed exam sends no question before its clock starts', async () => {
+  const e = await exam({ timeLimit: '20' });
+  const f = (await getPublicForm(db, e.token))!;
+  const startScreen = toRunnerForm(f, { withItems: false });
+  assert.deepEqual([startScreen.items.length, startScreen.itemCount], [0, 4]);
+  const sent = JSON.stringify(startScreen);
+  for (const text of ['حكم النون', 'إقلاب', 'إظهار', 'الإظهار الحلقي', 'الهمزة', 'عرّف الإخفاء']) assert.ok(!sent.includes(text), `«${text}» is not sent before the start`);
+  assert.equal(toRunnerForm(f, { withItems: true }).items.length, 4, 'and all of them once the clock runs');
+});
+
+test('review 15: the start screen gives the real minutes when the exam closes sooner', async () => {
+  const closes = new Date(Date.now() + 2 * 3600_000);
+  const e = await exam({ timeLimit: '60', closesAt: toBaghdadInput(closes) });
+  const f = (await getPublicForm(db, e.token))!;
+  const at = (minutesBefore: number) => toRunnerForm(f, { withItems: false, now: new Date(f.closesAt!.getTime() - minutesBefore * 60_000) }).minutesIfStartedNow;
+  assert.deepEqual([at(90), at(25), at(0)], [60, 25, 0]);
+});
+
+test('review 2: a timed exam keeps its answers, restores them, hands them in when time runs out, and never sends an empty exam by itself', async () => {
+  const e = await exam({ timeLimit: '20' });
+  const t0 = new Date();
+  const s = await startAttempt(db, e.token, who('طالب المسودة'), t0);
+  assert.ok(s.ok);
+  const minute = (n: number) => new Date(t0.getTime() + n * 60_000);
+  assert.ok(await saveDraft(db, e.token, s.secret, answer(e.q, { single: 'إقلاب', multi: ['ق', 'ط', 'د'], yesno: 'ربما' }), minute(1)));
+  const back = await findAttempt(db, e.id, s.secret, minute(2));
+  assert.deepEqual(back?.draft, { [`q${e.q.single}`]: 'إقلاب', [`q${e.q.multi}`]: ['ق', 'ط', 'د'] }, 'restored after a reload; an invalid value is left out');
+  assert.equal(await saveDraft(db, e.token, 'another-browser', answer(e.q, { single: 'إظهار' }), minute(2)), false);
+  assert.equal((await getForm(db, e.id))?.responses, 0, 'a draft is not a handed-in response');
+  assert.equal((await summarize(db, e.id, (await getForm(db, e.id))!.items))[0].answered, 0, 'nor part of the summary');
+
+  // The page was closed. After the deadline the saved answers are handed in as they stood.
+  const after = new Date(s.deadline.getTime() + GRACE_MS + 1000);
+  assert.equal((await findAttempt(db, e.id, s.secret, after))?.state, 'submitted');
+  const [row] = (await listResponses(db, e.id)).filter((x) => x.name === 'طالب المسودة');
+  assert.deepEqual([row.score, row.maxScore, row.submittedAt?.getTime()], [5, 10, s.deadline.getTime()]);
+  assert.equal(await saveDraft(db, e.token, s.secret, answer(e.q, { single: 'إظهار' }), after), false, 'no saving after the end');
+
+  // An attempt with nothing saved is not handed in.
+  const empty = await startAttempt(db, e.token, who('طالب بلا إجابات'), t0);
+  assert.ok(empty.ok);
+  assert.equal((await findAttempt(db, e.id, empty.secret, after))?.state, 'expired');
+
+  // The page's own rule for handing in at zero.
+  assert.equal(shouldAutoSubmit({ left: -5000, sawTimeLeft: false, hasAnswers: false, busy: false }), false, 'opened after the deadline with nothing: never an empty exam');
+  assert.equal(shouldAutoSubmit({ left: -5000, sawTimeLeft: false, hasAnswers: true, busy: false }), true, 'opened late with saved answers: hand them in');
+  assert.equal(shouldAutoSubmit({ left: 0, sawTimeLeft: true, hasAnswers: false, busy: false }), true, 'the clock reached zero on screen');
+  assert.equal(shouldAutoSubmit({ left: 0, sawTimeLeft: true, hasAnswers: true, busy: true }), false, 'not while a hand-in is on its way');
+  assert.equal(shouldAutoSubmit({ left: 1000, sawTimeLeft: true, hasAnswers: true, busy: false }), false);
+});
+
+test('review 3 and 16: a class on one Wi-Fi is not stopped; only accepted starts count against the address', async () => {
+  const e = await exam({ timeLimit: '30' });
+  const ip = '10.20.30.40';
+  for (let i = 0; i < 65; i++) {
+    const typo = await startAttempt(db, e.token, { name: 'علي', phone: '123', ip, student: nobody });
+    assert.equal(typo.ok, false);
+    const s = await startAttempt(db, e.token, { name: `طالب الصف ${i + 1}`, phone: phone(), ip, student: nobody });
+    assert.ok(s.ok, `start ${i + 1}`);
+    const r = await submitResponse(db, e.token, { ...who(), ip, secret: s.secret, answers: answer(e.q, { single: 'إقلاب' }) });
+    assert.ok(r.ok, `hand-in ${i + 1}`);
+  }
+  const counted = async (addr: string) => (await db.query<{ n: number }>('select count(*)::int as n from form_submit_attempts where form_id = $1 and ip = $2', [e.id, addr]))[0].n;
+  assert.equal(await counted(ip), 65, 'starts only: no typo, no hand-in');
+
+  // The address cap still exists, higher; the phone cap stays tight.
+  for (let i = 65; i < MAX_PER_IP_HOUR; i++) await countSubmit(db, e.id, ip, null);
+  assert.deepEqual(await startAttempt(db, e.token, { name: 'طالب متأخر', phone: phone(), ip, student: nobody }), { ok: false, reason: 'throttled' });
+  for (let i = 0; i < MAX_PER_PHONE_HOUR; i++) await countSubmit(db, e.id, '10.1.1.1', 'one-phone');
+  assert.equal(await underLimits(db, e.id, '10.1.1.2', 'one-phone'), false);
+
+  // A long address is cut once, the same way for the count and the record.
+  const long = `2001:db8:${'a'.repeat(120)}`;
+  assert.ok((await startAttempt(db, e.token, { name: 'طالب العنوان الطويل', phone: phone(), ip: long, student: nobody })).ok);
+  assert.equal(await counted(long.slice(0, 64)), 1);
+  for (let i = 1; i < MAX_PER_IP_HOUR; i++) await countSubmit(db, e.id, long, null);
+  assert.equal(await underLimits(db, e.id, long, null), false, 'the long address is recognised again');
+});
+
+test('review 4 and 10: a running attempt continues only in its own browser or account; siblings on one phone; the school can reset it', async () => {
+  const e = await exam({ timeLimit: '20' });
+  const p = phone();
+  const s = await startAttempt(db, e.token, who('طالب المحاولة', p));
+  assert.ok(s.ok);
+  assert.deepEqual(await startAttempt(db, e.token, who('طالب المحاولة', p)), { ok: false, reason: 'running-elsewhere' }, 'name and phone alone do not take it over');
+  assert.equal((await findAttempt(db, e.id, s.secret))?.state, 'open', 'and the first browser keeps it');
+
+  // The signed-in student's own account may continue on another device; the old browser then loses it.
+  const [st] = await db.query<{ id: number }>(`insert into students (full_name, birth_year, phone, password_hash) values ('طالب بحساب', 1990, $1, 'x') returning id`, [phone()]);
+  const [acc] = await db.query<{ phone: string }>('select phone from students where id = $1', [st.id]);
+  const me = { id: Number(st.id), fullName: 'طالب بحساب', phone: acc.phone };
+  const mine = await startAttempt(db, e.token, { ...who('طالب بحساب', me.phone), student: me });
+  assert.ok(mine.ok);
+  const other = await startAttempt(db, e.token, { ...who('طالب بحساب', me.phone), student: me });
+  assert.ok(other.ok && other.secret !== mine.secret);
+  assert.equal(await findAttempt(db, e.id, mine.secret), null);
+  assert.deepEqual(await startAttempt(db, e.token, { ...who('طالب بحساب', me.phone), student: { ...me, id: me.id + 999 } }), { ok: false, reason: 'running-elsewhere' }, 'another account is refused');
+
+  // «إعادة المحاولة»: the school removes the stuck attempt, and the student starts again from any browser.
+  const id = (await findAttempt(db, e.id, s.secret))!.responseId;
+  assert.ok(await resetAttempt(db, adminId, e.id, id));
+  const fresh = await startAttempt(db, e.token, who('طالب المحاولة', p));
+  assert.ok(fresh.ok);
+  assert.ok((await submitResponse(db, e.token, { ...who(), secret: fresh.secret, answers: answer(e.q, { single: 'إقلاب' }) })).ok);
+  assert.equal(await resetAttempt(db, adminId, e.id, (await findAttempt(db, e.id, fresh.secret))!.responseId), false, 'a handed-in response is deleted, not reset');
+  assert.equal((await db.query(`select 1 from audit_log where action = 'form.response.reset' and target = $1`, [`form_response:${id}`])).length, 1);
+
+  // Siblings on one guardian phone sit the exam when one-response-per-phone is off.
+  const family = await exam({ timeLimit: '20', onePerPhone: false });
+  const shared = phone();
+  assert.ok((await startAttempt(db, family.token, who('الأخ الأول', shared))).ok);
+  assert.ok((await startAttempt(db, family.token, who('الأخ الثاني', shared))).ok);
+  assert.deepEqual(await startAttempt(db, family.token, who('الأخ الأول', shared)), { ok: false, reason: 'running-elsewhere' });
+});
+
+test('review 5: correcting an answered option in place moves its answers with it; removing or reordering is refused', async () => {
+  const e = await exam();
+  for (let i = 0; i < 3; i++) assert.ok((await submitResponse(db, e.token, { ...who(`مجيب الخيار ${i + 1}`), answers: answer(e.q, { single: 'إقلاب' }) })).ok);
+  const edit = (options: string[], correct: string[]) =>
+    saveItem(db, adminId, e.id, e.q.single, item({ kind: 'single', label: 'حكم النون الساكنة قبل الباء', options, correct, points: 2, required: true }));
+
+  await edit(['إظهار', 'الإقلاب', 'إدغام'], ['الإقلاب']); // a typo fixed where it stands
+  const rows = await listResponses(db, e.id);
+  assert.deepEqual(rows.map((r) => r.score), [2, 2, 2], 'nobody loses a mark');
+  const stored = await db.query<{ answer: string }>('select answer from form_answers where item_id = $1', [e.q.single]);
+  assert.ok(stored.every((a) => a.answer === 'الإقلاب'));
+  const form = (await getForm(db, e.id))!;
+  assert.equal((await summarize(db, e.id, form.items)).find((x) => x.id === e.q.single)!.options.find((o) => o.label === 'الإقلاب')!.count, 3);
+
+  for (const [options, why] of [
+    [['إظهار', 'الإقلاب'], 'an option removed'],
+    [['الإقلاب', 'إظهار', 'إدغام'], 'options reordered'],
+    [['إظهار', 'إقلاب جديد', 'إدغام', 'الإقلاب'], 'an option moved to the end'],
+  ] as const) {
+    await assert.rejects(edit([...options], ['إظهار']), (x: FormError) => x.code === 'options-locked', why);
+  }
+  await edit(['إظهار', 'الإقلاب', 'إدغام', 'إخفاء'], ['الإقلاب']); // adding at the end is fine
+  assert.deepEqual((await listResponses(db, e.id)).map((r) => r.score), [2, 2, 2]);
+});
+
+test('review 6: after the first hand-in, marked questions are not added, deleted or re-weighted', async () => {
+  const e = await exam();
+  assert.ok((await submitResponse(db, e.token, { ...who(), answers: answer(e.q, { single: 'إقلاب', yesno: YES }) })).ok);
+  const frozen = (p: Promise<unknown>) => assert.rejects(p, (x: FormError) => x.code === 'scored-locked');
+  await frozen(saveItem(db, adminId, e.id, null, item({ kind: 'yes_no', label: 'سؤال جديد بدرجة', correct: [YES], points: 1 })));
+  await frozen(deleteItem(db, adminId, e.id, e.q.text)); // no answers on it, but it carries 4 marks
+  await frozen(saveItem(db, adminId, e.id, e.q.single, item({ kind: 'single', label: 'حكم النون الساكنة قبل الباء', options: ['إظهار', 'إقلاب', 'إدغام'], correct: ['إقلاب'], points: 5, required: true })));
+  assert.ok(await saveItem(db, adminId, e.id, null, item({ kind: 'long_text', label: 'ملاحظة بلا درجة', points: 0 })), 'an unmarked question may still be added');
+  // Correcting the answer key is still allowed, and re-marks.
+  await saveItem(db, adminId, e.id, e.q.yesno, item({ kind: 'yes_no', label: 'هل المد الطبيعي حركتان؟', correct: [NO], points: 1 }));
+  const [row] = await listResponses(db, e.id);
+  assert.deepEqual([row.score, row.maxScore], [2, 10]);
+});
+
+test('review 7: the time limit does not change while an attempt is running', async () => {
+  const e = await exam({ timeLimit: '20' });
+  const s = await startAttempt(db, e.token, who('طالب يمتحن'));
+  assert.ok(s.ok);
+  const change = (timeLimit: string, title = 'امتحان تجريبي') => updateFormSettings(db, adminId, e.id, validateSettings(settings({ kind: 'exam', title, passPercent: '60', showScore: true, timeLimit })).clean);
+  for (const t of ['30', '']) await assert.rejects(change(t), (x: FormError) => x.code === 'attempts-running', `limit «${t}»`);
+  await change('20', 'عنوان جديد'); // the rest of the settings still save
+  assert.ok((await submitResponse(db, e.token, { ...who(), secret: s.secret, answers: {} , auto: true })).ok);
+  await change('30');
+  assert.equal((await getForm(db, e.id))?.timeLimitMinutes, 30);
+});
+
+test('review 8: closing the form stops new starts, not the attempts already running', async () => {
   const closes = new Date(Date.now() + 5 * 60_000);
   const e = await exam({ timeLimit: '60', closesAt: toBaghdadInput(closes) });
   const start = await startAttempt(db, e.token, who('طالب الإغلاق'));
   assert.ok(start.ok);
   assert.ok(Math.abs(start.deadline.getTime() - closes.getTime()) < 60_000, 'capped at the closing minute');
   await setFormOpen(db, adminId, e.id, false);
-  assert.deepEqual(await submitResponse(db, e.token, { ...who(), secret: start.secret, answers: {} }), { ok: false, reason: 'closed' });
+  assert.equal((await getForm(db, e.id))?.running, 1, 'the close button shows who is still answering');
+  assert.deepEqual(await startAttempt(db, e.token, who('طالب جديد')), { ok: false, reason: 'closed' });
+  const r = await submitResponse(db, e.token, { ...who(), secret: start.secret, answers: answer(e.q, { single: 'إقلاب' }) });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal((await getForm(db, e.id))?.running, 0);
 });
 
-// ---------------------------------------------------------------- throttling
+test('review 9: the correct answers are shown only once nobody can still sit the exam', async () => {
+  const inTen = new Date(Date.now() + 10 * 60_000);
+  const dated = await exam({ closesAt: toBaghdadInput(inTen) });
+  const r1 = await submitResponse(db, dated.token, { ...who(), answers: answer(dated.q, { single: 'إقلاب' }) });
+  assert.ok(r1.ok);
+  assert.equal(r1.result.review, undefined, 'not at hand-in');
+  assert.ok(r1.result.answersLater?.at, 'the page says when');
+  assert.equal(r1.result.score, 2, 'the score shows at once');
+  const id1 = (await findAttempt(db, dated.id, r1.secret))!.responseId;
+  assert.equal((await resultOfResponse(db, dated.token, id1, new Date(inTen.getTime() + 60_000)))?.review?.length, 3, 'after the closing time');
 
-test('submissions are limited per address and per phone', async () => {
-  const s = await survey({ onePerPhone: false });
-  for (let i = 0; i < 8; i++) assert.ok(await allowFormSubmit(db, s.id, '10.9.9.9', 'same-phone'));
-  assert.equal(await allowFormSubmit(db, s.id, '10.9.9.8', 'same-phone'), false, 'per phone');
-  for (let i = 0; i < 60; i++) await db.query(`insert into form_submit_attempts (form_id, ip) values ($1, '10.7.7.7')`, [s.id]);
-  const r = await submitResponse(db, s.token, { ...who(), ip: '10.7.7.7', answers: answer(s.q, { single: 'مبتدئ' }) });
-  assert.deepEqual(r, { ok: false, reason: 'throttled' });
+  const undated = await exam({ timeLimit: '20' });
+  const done = await startAttempt(db, undated.token, who('طالب سلّم'));
+  const still = await startAttempt(db, undated.token, who('طالب ما زال يمتحن'));
+  assert.ok(done.ok && still.ok);
+  const r2 = await submitResponse(db, undated.token, { ...who(), secret: done.secret, answers: answer(undated.q, { single: 'إقلاب' }) });
+  assert.ok(r2.ok);
+  assert.deepEqual(r2.result.answersLater, { at: null });
+  const id2 = (await findAttempt(db, undated.id, done.secret))!.responseId;
+  await setFormOpen(db, adminId, undated.id, false);
+  assert.equal((await resultOfResponse(db, undated.token, id2))?.review, undefined, 'closed, but someone is still sitting it');
+  assert.ok((await submitResponse(db, undated.token, { ...who(), secret: still.secret, answers: {}, auto: true })).ok);
+  assert.equal((await resultOfResponse(db, undated.token, id2))?.review?.length, 3, 'closed and nobody left');
+});
+
+test('review 14: the throttle check also runs the housekeeping', async () => {
+  const s = await survey();
+  await db.query(`insert into form_submit_attempts (form_id, ip, created_at) values ($1, '10.3.3.3', now() - interval '2 days')`, [s.id]);
+  await db.query(`insert into form_responses (form_id, respondent_name, phone, started_at, submitted_at) values ($1, 'مجيب قديم جداً', '07801234000', now() - interval '400 days', now() - interval '400 days')`, [s.id]);
+  assert.ok((await submitResponse(db, s.token, { ...who(), answers: answer(s.q, { single: 'مبتدئ' }) })).ok);
+  assert.equal((await db.query(`select 1 from form_submit_attempts where ip = '10.3.3.3'`)).length, 0, 'throttle records older than a day');
+  assert.equal((await db.query(`select 1 from form_responses where respondent_name = 'مجيب قديم جداً'`)).length, 0, 'responses past the retention period');
 });
 
 // ---------------------------------------------------------------- the admin side
@@ -450,6 +650,8 @@ test('sending to a course: accepted students only, the guardian for a minor, and
   const after = await listCourseStudents(db, s.id);
   assert.ok(after.find((x) => x.id === minor)!.sentAt);
   assert.equal(after.find((x) => x.id === adult)!.responded, true);
+  assert.ok((await submitResponse(db, s.token, { ...who('طالب صغير', '07803333333'), answers: answer(s.q, { single: 'مبتدئ' }) })).ok);
+  assert.equal((await listCourseStudents(db, s.id)).find((x) => x.id === minor)!.responded, true, 'review 12: answered on the guardian phone, in the student name');
   await setInviteSent(db, adminId, s.id, minor, false);
   assert.equal((await listCourseStudents(db, s.id)).find((x) => x.id === minor)!.sentAt, null);
 });
@@ -462,13 +664,14 @@ test('a signed-in student’s response is tied to their account only in their ow
   assert.ok((await submitResponse(db, s.token, { name: 'أخوه الصغير', phone: '07805555555', ip: IP, student: me, answers: answer(s.q, { single: 'مبتدئ' }) })).ok);
   const rows = await db.query<{ student_id: number | null }>('select student_id from form_responses where form_id = $1 order by id', [s.id]);
   assert.deepEqual(rows.map((r) => (r.student_id === null ? null : Number(r.student_id))), [me.id, null]);
+  assert.deepEqual((await listResponses(db, s.id)).map((r) => r.fromAccount).sort(), [false, true], 'review 11: tagged «من حساب الطالب»');
   await db.query('delete from students where id = $1', [me.id]);
   assert.equal((await listResponses(db, s.id)).length, 1, 'deleting the account deletes the responses tied to it');
 });
 
 test('every admin change is in the audit log, by reference only', async () => {
   const actions = new Set((await db.query<{ action: string }>(`select distinct action from audit_log where action like 'form.%'`)).map((r) => r.action));
-  for (const a of ['form.create', 'form.update', 'form.open', 'form.close', 'form.duplicate', 'form.delete', 'form.item.add', 'form.item.update', 'form.item.move', 'form.item.delete', 'form.response.grade', 'form.response.delete', 'form.invite.sent', 'form.invite.unsent', 'form.export']) {
+  for (const a of ['form.create', 'form.update', 'form.open', 'form.close', 'form.duplicate', 'form.delete', 'form.item.add', 'form.item.update', 'form.item.move', 'form.item.delete', 'form.response.grade', 'form.response.delete', 'form.response.reset', 'form.invite.sent', 'form.invite.unsent', 'form.export']) {
     assert.ok(actions.has(a), a);
   }
   const all = JSON.stringify(await db.query(`select target, detail from audit_log where action like 'form.%'`));

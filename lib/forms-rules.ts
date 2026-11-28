@@ -339,3 +339,57 @@ export function answerText(value: AnswerValue | undefined): string {
   if (Array.isArray(value)) return value.join('، ');
   return String(value);
 }
+
+// ---------------------------------------------------------------- what the respondent's browser receives
+
+/**
+ * The form as sent to the respondent's page. A timed exam sends its questions only once the clock is running
+ * (items is empty on the start screen); itemCount still tells how many there are.
+ */
+export type RunnerForm = {
+  token: string;
+  kind: FormKind;
+  title: string;
+  description: string;
+  courseName: string | null;
+  closesAt: string | null; // already formatted on the server
+  timeLimitMinutes: number | null;
+  minutesIfStartedNow: number | null; // less than the limit when the exam closes sooner
+  totalPoints: number;
+  manualMarks: boolean;
+  itemCount: number;
+  items: PublicItem[];
+  asks: { name: boolean; phone: boolean };
+  anonymous: boolean;
+  onePerPhone: boolean;
+};
+
+/** A draft the page restores: the answers as the form fields hold them. */
+export type DraftAnswers = Record<string, string | string[]>;
+
+export const draftFromValues = (values: Map<number, AnswerValue>): DraftAnswers =>
+  Object.fromEntries([...values].map(([id, v]) => [answerKey(id), Array.isArray(v) ? v : String(v)]));
+
+/**
+ * When the page hands a timed exam in by itself: only when the clock reached zero while the page was open,
+ * or when there are answers to keep. A page opened after the deadline never sends an empty exam.
+ */
+export const shouldAutoSubmit = (s: { left: number | null; sawTimeLeft: boolean; hasAnswers: boolean; busy: boolean }) =>
+  s.left !== null && s.left <= 0 && !s.busy && (s.sawTimeLeft || s.hasAnswers);
+
+/**
+ * The correct answers are shown only when nobody can still sit the exam with them in hand: after the closing time,
+ * or, with no closing time, once the form is closed and no attempt is still running.
+ */
+export function answersRevealed(f: { showAnswers: boolean; isOpen: boolean; closesAt: Date | null }, running: number, now = new Date()) {
+  if (!f.showAnswers) return false;
+  if (f.closesAt) return now >= f.closesAt;
+  return !f.isOpen && running === 0;
+}
+
+/** Minutes a student starting now really has: the limit, or less when the exam closes sooner. */
+export function minutesIfStartedNow(limit: number | null, closesAt: Date | null, now = new Date()) {
+  if (!limit) return null;
+  if (!closesAt) return limit;
+  return Math.max(0, Math.min(limit, Math.floor((closesAt.getTime() - now.getTime()) / 60_000)));
+}
