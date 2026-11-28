@@ -58,9 +58,9 @@ export async function reviewAction(form: FormData) {
   const from = STATUSES.find((s) => s === text(form, 'from')) ?? 'pending';
   if (requestId && (decision === 'accepted' || decision === 'rejected')) {
     await reviewRequest(await getDb(), admin.id, requestId, decision, text(form, 'note'));
-    redirect(`/admin?status=${decision}&id=${requestId}&done=1#request`); // show the request in its new list, still open
+    redirect(`/admin/requests?status=${decision}&id=${requestId}&done=1#request`); // show the request in its new list, still open
   }
-  redirect(`/admin?status=${from}`);
+  redirect(`/admin/requests?status=${from}`);
 }
 
 export type QuestionState = { error?: string; saved: number } | undefined;
