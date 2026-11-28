@@ -40,8 +40,9 @@ async function HomeBody() {
   const open = courses.filter((x) => x.status === 'open');
   const done = courses.filter((x) => x.status === 'done');
   const mahfal = done.filter((x) => x.note?.includes('محفل'));
+  // The courses an admin ticked «تظهر في الصفحة الرئيسية», all of them; with none ticked, the first six running ones.
   const chosen = courses.filter((x) => x.featured);
-  const featured = (chosen.length ? chosen : open).slice(0, 6);
+  const featured = chosen.length ? chosen : open.slice(0, 6);
   const latest = latestYear(courses);
   const hero = images.hero;
   const about = images.about;

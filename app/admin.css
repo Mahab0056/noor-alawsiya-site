@@ -112,3 +112,11 @@ fieldset.field .opt + .opt { margin-top: 8px; }
   .lessons > li { padding: 16px; }
   .qrow .sp { justify-content: flex-start; }
 }
+
+/* The requests table: long course names wrap instead of pushing the request card off the screen. */
+.row > * { min-width: 0; }
+table.st td:nth-child(1), table.st td:nth-child(2) { white-space: normal; }
+
+/* Two fields side by side: when only one has a hint, the other keeps its label and box at the top
+   instead of spreading the spare height between them. */
+.field { align-content: start; }

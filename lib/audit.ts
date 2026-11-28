@@ -1,5 +1,6 @@
 import 'server-only';
 import { CONTENT_SECTIONS, IMAGE_SLOTS } from './content-schema';
+import { ar } from './data';
 import type { Db } from './db';
 
 /**
@@ -162,7 +163,7 @@ function describeTarget(target: string | null, detail: Record<string, unknown> |
     case 'question':
       return { text: name ?? gone('سؤال'), href: '/admin/form' };
     case 'gallery':
-      return { text: `صورة رقم ${t.ref}`, href: '/admin/gallery' };
+      return { text: `صورة رقم ${/^\d{1,15}$/.test(t.ref) ? ar(Number(t.ref)) : t.ref}`, href: '/admin/gallery' };
     case 'content': {
       const section = CONTENT_SECTIONS.find((s) => s.id === t.ref);
       return { text: section ? `قسم «${section.title}»` : t.ref, href: `/admin/content#${t.ref}` };

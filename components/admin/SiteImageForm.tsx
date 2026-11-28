@@ -35,7 +35,7 @@ export function SiteImageForm({ slot, alt, hasImage }: { slot: string; alt: stri
       <Field id={id} label={hasImage ? 'صورة بديلة' : 'رفع صورة'} hint="JPG أو PNG أو WebP. تُصغَّر تلقائياً قبل الرفع." required>
         <input {...fieldProps(id, { hint: true, required: true })} name="image" type="file" accept="image/jpeg,image/png,image/webp" />
       </Field>
-      <Field id={`${id}-alt`} label="وصف الصورة" hint="جملة قصيرة تصف الصورة لمن لا يراها (قارئ الشاشة).">
+      <Field id={`${id}-alt`} label={hasImage ? 'وصف الصورة البديلة' : 'وصف الصورة'} hint="جملة قصيرة تصف الصورة لمن لا يراها (قارئ الشاشة).">
         <input {...fieldProps(`${id}-alt`, { hint: true })} name="alt" defaultValue={alt} maxLength={140} />
       </Field>
       <button className="btn k sm" type="submit" disabled={pending}>

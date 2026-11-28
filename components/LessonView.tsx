@@ -21,7 +21,6 @@ export function LessonView({ lesson, n }: { lesson: Lesson; n: number }) {
             loading="lazy"
             allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             referrerPolicy="strict-origin-when-cross-origin"
-            allowFullScreen
           />
         </div>
       ) : null}
