@@ -92,7 +92,7 @@ export const CONTENT_SECTIONS: ContentSection[] = [
       { key: 'announce.text', label: 'نص الإعلان', kind: 'line', def: '', max: 160, hint: 'مطلوب حين يكون الشريط ظاهراً.' },
       { key: 'announce.link', label: 'رابط الإعلان (اختياري)', kind: 'link', def: '', max: 300, hint: 'صفحة من الموقع مثل /register، أو رابط كامل يبدأ بـ https://', half: true },
       { key: 'announce.link_text', label: 'نص الرابط', kind: 'line', def: 'التفاصيل', max: 30, half: true },
-      { key: 'strip.note', label: 'النص الأصفر في الشريط الأسود أعلى الصفحات', kind: 'line', def: 'التسجيل مفتوح للدورات الحالية', max: 60, hint: 'اتركه فارغاً لإخفائه.' },
+      { key: 'strip.note', label: 'النص الأصفر في الشريط الأسود أعلى الصفحات', kind: 'line', def: 'لكل دورة موعد تسجيل · اسألنا على واتساب', max: 60, hint: 'اتركه فارغاً لإخفائه. لا تكتب «التسجيل مفتوح» إلا إذا فتحته في الدورات.' },
     ],
   },
   {
@@ -142,8 +142,8 @@ export const CONTENT_SECTIONS: ContentSection[] = [
     title: 'دعوة التسجيل',
     where: 'المربع الأسود في آخر الصفحة الرئيسية مع أزرار التسجيل وواتساب.',
     fields: [
-      { key: 'cta.title', label: 'العنوان', kind: 'line', def: 'التسجيل مفتوح في الدورات القائمة', max: 80, required: true },
-      { key: 'cta.text', label: 'النص', kind: 'line', def: 'سجّل من الموقع وتابع طلبك من حسابك، أو راسل المدرسة على واتساب.', max: 200 },
+      { key: 'cta.title', label: 'العنوان', kind: 'line', def: 'انضم إلى حلقات المدرسة', max: 80, required: true },
+      { key: 'cta.text', label: 'النص', kind: 'line', def: 'يُفتح التسجيل في كل دورة في موعدها. سجّل من الموقع حين يُفتح وتابع طلبك من حسابك، أو راسل المدرسة على واتساب.', max: 200 },
     ],
   },
   {

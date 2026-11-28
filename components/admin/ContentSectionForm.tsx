@@ -9,7 +9,12 @@ import { FormErrors } from './FormErrors';
 export function ContentSectionForm({ sectionId, values }: { sectionId: string; values: Record<string, string> }) {
   const section = CONTENT_SECTIONS.find((s) => s.id === sectionId)!;
   const [f, setF] = useState(values);
-  const [state, action, pending] = useActionState<ContentState, FormData>(saveContentAction, undefined);
+  const [state, action, pending] = useActionState(async (prev: ContentState, form: FormData) => {
+    const result = await saveContentAction(prev, form);
+    // Show what was stored: spaces tidied, phone numbers written as 07…, links completed.
+    if (result?.values) setF((cur) => ({ ...cur, ...result.values }));
+    return result;
+  }, undefined);
   const errors = state?.errors ?? {};
 
   const field = (d: ContentField) => {
