@@ -29,6 +29,9 @@ import {
  * inside the result of a response that has been handed in, when the form allows it.
  */
 
+/** The timed attempt's secret in the browser. The cookie is scoped to the form's own path, so each form has its own. */
+export const ATTEMPT_COOKIE = 'noor_fa';
+
 export type PublicForm = {
   id: number;
   token: string;
