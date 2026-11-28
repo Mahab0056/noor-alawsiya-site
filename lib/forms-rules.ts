@@ -49,6 +49,9 @@ export const RATING_ENDS = ['ضعيف', 'ممتاز'] as const;
 /** Responses are deleted automatically this long after they were started (stated on /privacy). */
 export const RETENTION_DAYS = 365;
 
+/** A row number from the address bar, or null. */
+export const parseId = (s: unknown) => (typeof s === 'string' && /^\d{1,12}$/.test(s) ? Number(s) : null);
+
 export const isChoice = (k: ItemKind) => k === 'single' || k === 'multi';
 export const isText = (k: ItemKind) => k === 'short_text' || k === 'long_text';
 /** Kinds the server marks by itself in an exam. Text answers are marked by an admin; ratings carry no marks. */
@@ -184,7 +187,7 @@ export function validateSettings(input: SettingsInput): { errors: FieldErrors; c
       passPercent: Number.isInteger(passPercent) ? passPercent : null,
       timeLimitMinutes: Number.isInteger(timeLimitMinutes) ? timeLimitMinutes : null,
       showScore: kind === 'exam' && Boolean(input.showScore),
-      showAnswers: kind === 'exam' && Boolean(input.showAnswers),
+      showAnswers: kind === 'exam' && Boolean(input.showScore) && Boolean(input.showAnswers), // the answers are shown with the score, never alone
     },
   };
 }
