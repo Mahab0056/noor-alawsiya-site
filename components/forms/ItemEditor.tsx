@@ -16,14 +16,15 @@ const fromItem = (i: EditableItem): Draft => ({ kind: i.kind, label: i.label, op
 /**
  * Adds a question, or edits one (item given). For an exam the admin also marks the correct answer
  * among the options typed above, live, and gives the question its points.
- * locked: the question already has answers, so its type stays.
+ * locked: the question already has answers, so its type stays and its options can only be corrected or added to.
+ * marksFrozen: an exam with handed-in responses, so no points change and no marked question is added.
  */
-export function ItemEditor({ formId, formKind, item, locked }: { formId: number; formKind: FormKind; item: EditableItem | null; locked: boolean }) {
+export function ItemEditor({ formId, formKind, item, locked, marksFrozen = false }: { formId: number; formKind: FormKind; item: EditableItem | null; locked: boolean; marksFrozen?: boolean }) {
   const exam = formKind === 'exam';
-  const [d, setD] = useState<Draft>(item ? fromItem(item) : empty(exam));
+  const [d, setD] = useState<Draft>(item ? fromItem(item) : empty(exam && !marksFrozen));
   const [state, action, pending] = useActionState(async (prev: ItemState, form: FormData) => {
     const result = await saveItemAction(prev, form);
-    if (result && !result.error) setD(empty(exam));
+    if (result && !result.error) setD(empty(exam && !marksFrozen));
     return result;
   }, undefined);
 
@@ -65,15 +66,24 @@ export function ItemEditor({ formId, formKind, item, locked }: { formId: number;
       </Field>
 
       {isChoice(d.kind) ? (
-        <Field id="options" label="الخيارات" hint={`كل خيار في سطر، من خيارين إلى ${arNum(LIMITS.options)} خياراً.`} required>
+        <Field
+          id="options"
+          label="الخيارات"
+          hint={locked ? 'على السؤال إجابات: صحّح نص الخيار في سطره، أو أضف خيارات في الآخر. لا يُحذف خيار ولا يتغيّر الترتيب.' : `كل خيار في سطر، من خيارين إلى ${arNum(LIMITS.options)} خياراً.`}
+          required
+        >
           <textarea {...fieldProps('options', { hint: true, required: true })} rows={4} value={d.options} onChange={(e) => set({ options: e.target.value })} maxLength={3000} />
         </Field>
       ) : null}
 
       {marked ? (
         <div className="two">
-          <Field id="points" label="درجة السؤال" hint={isText(d.kind) ? 'يصحّحه المشرف من صفحة النتائج.' : 'صفر: سؤال بلا درجة.'}>
-            <input {...fieldProps('points', { hint: true, ltr: true })} inputMode="numeric" value={d.points} onChange={(e) => set({ points: e.target.value })} maxLength={3} />
+          <Field
+            id="points"
+            label="درجة السؤال"
+            hint={marksFrozen ? 'وصلت إجابات مسلَّمة: لا تتغيّر الدرجات ولا يُضاف سؤال بدرجة. انسخ النموذج للتعديل.' : isText(d.kind) ? 'يصحّحه المشرف من صفحة النتائج.' : 'صفر: سؤال بلا درجة.'}
+          >
+            <input {...fieldProps('points', { hint: true, ltr: true })} inputMode="numeric" value={d.points} onChange={(e) => set({ points: e.target.value })} maxLength={3} readOnly={marksFrozen} />
           </Field>
         </div>
       ) : exam && d.kind === 'rating' ? (

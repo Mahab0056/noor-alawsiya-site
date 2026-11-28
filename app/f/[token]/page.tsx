@@ -4,11 +4,11 @@ import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { FormRunner, type RunnerForm } from '@/components/forms/FormRunner';
+import { FormRunner } from '@/components/forms/FormRunner';
 import { Logo } from '@/components/SiteChrome';
 import { CONTACT } from '@/lib/data';
 import { getDb } from '@/lib/db';
-import { ATTEMPT_COOKIE, findAttempt, getPublicForm, hasManualMarks, needsIdentity } from '@/lib/form-public';
+import { ATTEMPT_COOKIE, findAttempt, getPublicForm, resultOfResponse, toRunnerForm } from '@/lib/form-public';
 import { FORM_KIND_LABEL, formatDateTime } from '@/lib/forms-rules';
 import { currentStudent } from '@/lib/session';
 import '../../surveys.css';
@@ -40,6 +40,11 @@ export default function PublicFormPage({ params }: PageProps<'/f/[token]'>) {
   );
 }
 
+/**
+ * The browser's own response or running attempt comes first: a student whose exam is running may finish it even
+ * after the form was closed, and a handed-in response shows its result (the correct answers once they may be shown).
+ * A timed exam's questions are sent only while its clock is running.
+ */
 async function Runner({ params }: Pick<PageProps<'/f/[token]'>, 'params'>) {
   const { token } = await params;
   await connection(); // per request: the form opens and closes by the clock
@@ -47,6 +52,22 @@ async function Runner({ params }: Pick<PageProps<'/f/[token]'>, 'params'>) {
   const now = new Date();
   const form = await getPublicForm(db, token, now);
   if (!form) notFound();
+
+  const attempt = await findAttempt(db, form.id, (await cookies()).get(ATTEMPT_COOKIE)?.value, now);
+  if (attempt?.state === 'submitted') {
+    const result = await resultOfResponse(db, token, attempt.responseId, now);
+    if (result) return <FormRunner form={toRunnerForm(form, { withItems: false, now })} mode="done" prefill={null} result={result} canAnswerAgain={form.status === 'open'} />;
+  }
+  if (form.timeLimitMinutes && attempt?.state === 'open' && attempt.deadline) {
+    return (
+      <FormRunner
+        form={toRunnerForm(form, { withItems: true, now })}
+        mode="timed"
+        prefill={null}
+        attempt={{ id: attempt.responseId, name: attempt.name, deadline: attempt.deadline.getTime(), serverNow: now.getTime(), draft: attempt.draft }}
+      />
+    );
+  }
 
   if (form.status !== 'open') {
     const text =
@@ -72,28 +93,7 @@ async function Runner({ params }: Pick<PageProps<'/f/[token]'>, 'params'>) {
   }
 
   const student = await currentStudent();
-  const shown: RunnerForm = {
-    token: form.token,
-    kind: form.kind,
-    title: form.title,
-    description: form.description,
-    courseName: form.courseName,
-    closesAt: form.closesAt ? formatDateTime(form.closesAt) : null,
-    timeLimitMinutes: form.timeLimitMinutes,
-    totalPoints: form.totalPoints,
-    manualMarks: hasManualMarks(form),
-    items: form.items,
-    asks: needsIdentity(form),
-    anonymous: form.anonymous,
-  };
   const prefill = student && !form.anonymous ? { name: student.fullName, phone: student.phone } : null;
-
-  if (form.timeLimitMinutes) {
-    const attempt = await findAttempt(db, form.id, (await cookies()).get(ATTEMPT_COOKIE)?.value, now);
-    if (attempt?.state === 'open') {
-      return <FormRunner form={shown} mode="timed" prefill={prefill} attempt={{ name: attempt.name, deadline: attempt.deadline.getTime(), serverNow: now.getTime() }} />;
-    }
-    return <FormRunner form={shown} mode="start" prefill={prefill} expired={attempt?.state === 'expired'} submitted={attempt?.state === 'submitted'} />;
-  }
-  return <FormRunner form={shown} mode="fill" prefill={prefill} />;
+  if (form.timeLimitMinutes) return <FormRunner form={toRunnerForm(form, { withItems: false, now })} mode="start" prefill={prefill} expired={attempt?.state === 'expired'} />;
+  return <FormRunner form={toRunnerForm(form, { withItems: true, now })} mode="fill" prefill={prefill} />;
 }

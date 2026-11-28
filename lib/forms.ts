@@ -6,7 +6,9 @@ import { isMinor } from './form-rules';
 import {
   answerText,
   FORM_KIND_LABEL,
+  GRACE_MS,
   isAutoScored,
+  isChoice,
   isText,
   LIMITS,
   optionsOf,
@@ -28,7 +30,9 @@ import {
  * Every change goes to audit_log by reference only (form:12, form_response:40), never with a name or phone.
  */
 
-export type FormErrorCode = 'not-found' | 'too-many-forms' | 'too-many-items' | 'no-items' | 'has-responses' | 'item-has-answers' | 'locked' | 'course' | 'title' | 'invalid' | 'student';
+export type FormErrorCode =
+  | 'not-found' | 'too-many-forms' | 'too-many-items' | 'no-items' | 'has-responses' | 'item-has-answers' | 'locked' | 'course' | 'title' | 'invalid' | 'student'
+  | 'scored-locked' | 'options-locked' | 'attempts-running';
 
 /** A refusal the admin can act on. For 'invalid' the message is already the sentence to show. */
 export class FormError extends Error {
@@ -75,20 +79,25 @@ export type FormDetail = FormSummary & {
   showScore: boolean;
   showAnswers: boolean;
   started: number; // every response row, including timed attempts not handed in
+  running: number; // timed attempts whose clock is still running (deadline plus the grace)
   items: AdminItem[];
 };
 
 type FormRow = {
   id: number; token: string; kind: FormKind; title: string; description: string; course_id: number | null; course_name: string | null;
   opens_at: Date | null; closes_at: Date | null; is_open: boolean; one_per_phone: boolean; anonymous: boolean; pass_percent: number | null;
-  time_limit_minutes: number | null; show_score: boolean; show_answers: boolean; created_at: Date; responses: number; started: number;
+  time_limit_minutes: number | null; show_score: boolean; show_answers: boolean; created_at: Date; responses: number; started: number; running: number;
 };
+
+/** SQL for «this attempt's clock is still running», with the same grace the hand-in gets. */
+const running = (r: string) => `${r}.submitted_at is null and ${r}.deadline_at is not null and ${r}.deadline_at > now() - interval '${GRACE_MS / 1000} seconds'`;
 
 const FORM_SELECT = `
   select f.id, f.token, f.kind, f.title, f.description, f.course_id, c.name as course_name, f.opens_at, f.closes_at, f.is_open,
          f.one_per_phone, f.anonymous, f.pass_percent, f.time_limit_minutes, f.show_score, f.show_answers, f.created_at,
          (select count(*)::int from form_responses r where r.form_id = f.id and r.submitted_at is not null) as responses,
-         (select count(*)::int from form_responses r where r.form_id = f.id) as started
+         (select count(*)::int from form_responses r where r.form_id = f.id) as started,
+         (select count(*)::int from form_responses r where r.form_id = f.id and ${running('r')}) as running
   from forms f left join courses c on c.id = f.course_id`;
 
 const date = (d: Date | null) => (d ? new Date(d) : null);
@@ -116,12 +125,13 @@ async function listItems(db: Db, formId: number): Promise<AdminItem[]> {
 }
 
 export async function getForm(db: Db, id: number): Promise<FormDetail | null> {
+  await finalizeExpired(db, id);
   const [r] = await db.query<FormRow>(`${FORM_SELECT} where f.id = $1`, [id]);
   if (!r) return null;
   return {
     ...toSummary(r),
     description: r.description, onePerPhone: r.one_per_phone, anonymous: r.anonymous, passPercent: r.pass_percent, timeLimitMinutes: r.time_limit_minutes,
-    showScore: r.show_score, showAnswers: r.show_answers, started: Number(r.started), items: await listItems(db, id),
+    showScore: r.show_score, showAnswers: r.show_answers, started: Number(r.started), running: Number(r.running), items: await listItems(db, id),
   };
 }
 
@@ -150,12 +160,16 @@ export async function createForm(db: Db, adminId: number, input: { kind: FormKin
 }
 
 async function lockForm(t: Db, id: number) {
-  const [f] = await t.query<{ id: number; kind: FormKind; anonymous: boolean; pass_percent: number | null; started: number }>(
-    'select id, kind, anonymous, pass_percent, (select count(*)::int from form_responses r where r.form_id = forms.id) as started from forms where id = $1 for update',
+  const [f] = await t.query<{ id: number; kind: FormKind; anonymous: boolean; pass_percent: number | null; time_limit_minutes: number | null; started: number; handed_in: number; running: number }>(
+    `select id, kind, anonymous, pass_percent, time_limit_minutes,
+            (select count(*)::int from form_responses r where r.form_id = forms.id) as started,
+            (select count(*)::int from form_responses r where r.form_id = forms.id and r.submitted_at is not null) as handed_in,
+            (select count(*)::int from form_responses r where r.form_id = forms.id and ${running('r')}) as running
+     from forms where id = $1 for update`,
     [id]
   );
   if (!f) throw new FormError('not-found');
-  return { ...f, started: Number(f.started) };
+  return { ...f, started: Number(f.started), handedIn: Number(f.handed_in), running: Number(f.running) };
 }
 
 /** Saves the settings. Once anyone has answered, the type and the anonymity can no longer change. */
@@ -163,6 +177,9 @@ export async function updateFormSettings(db: Db, adminId: number, id: number, s:
   await db.tx(async (t) => {
     const f = await lockForm(t, id);
     if (f.started > 0 && (s.kind !== f.kind || s.anonymous !== f.anonymous)) throw new FormError('locked');
+    // A running attempt keeps the deadline it started with; changing the rules under it would lock its student out.
+    const limit = s.kind === 'exam' ? s.timeLimitMinutes : null;
+    if (f.running > 0 && limit !== f.time_limit_minutes) throw new FormError('attempts-running');
     if (s.courseId !== null && (await t.query('select 1 from courses where id = $1', [s.courseId])).length === 0) throw new FormError('course');
     await t.query(
       `update forms set kind = $2, title = $3, description = $4, course_id = $5, opens_at = $6, closes_at = $7, one_per_phone = $8, anonymous = $9,
@@ -186,6 +203,8 @@ export async function setFormOpen(db: Db, adminId: number, id: number, open: boo
       if (n === 0) throw new FormError('no-items');
     }
     await t.query('update forms set is_open = $2, updated_at = now() where id = $1', [id, open]);
+    // An anonymous survey keeps the phone fingerprint only while it can still be answered.
+    if (!open) await t.query('update form_responses r set phone_key = null, dedupe_key = null from forms f where f.id = r.form_id and f.id = $1 and f.anonymous and r.phone_key is not null', [id]);
     await audit(t, adminId, open ? 'form.open' : 'form.close', `form:${id}`);
   });
 }
@@ -227,15 +246,23 @@ export async function deleteForm(db: Db, adminId: number, id: number) {
 
 // ---------------------------------------------------------------- questions
 
-/** Adds a question (itemId null) or changes one. A question that has answers keeps its type. */
+/**
+ * Adds a question (itemId null) or changes one.
+ * - A question that has answers keeps its type, and its options can only be corrected in place or added to
+ *   (the stored answers follow a corrected option, so fixing a typo never turns right answers wrong).
+ * - Once an exam has handed-in responses, no question carrying marks is added or deleted and no points change,
+ *   so nobody's result changes after the fact. Correcting the answer key is still allowed and re-marks.
+ */
 export async function saveItem(db: Db, adminId: number, formId: number, itemId: number | null, input: ItemInput) {
   return db.tx(async (t) => {
     const f = await lockForm(t, formId);
     const checked = validateItem(input, f.kind);
     if ('error' in checked) throw new FormError('invalid', checked.error);
     const it = checked.item;
+    const marksFrozen = f.kind === 'exam' && f.handedIn > 0;
     let id = itemId;
     if (id === null) {
+      if (marksFrozen && it.points > 0) throw new FormError('scored-locked');
       const [{ n, next }] = await t.query<{ n: number; next: number }>('select count(*)::int as n, coalesce(max(position), 0) + 1 as next from form_items where form_id = $1', [formId]);
       if (n >= LIMITS.items) throw new FormError('too-many-items');
       const [row] = await t.query<{ id: number }>(
@@ -245,19 +272,22 @@ export async function saveItem(db: Db, adminId: number, formId: number, itemId: 
       id = Number(row.id);
       await audit(t, adminId, 'form.item.add', `form_item:${id}`, { form: formId });
     } else {
-      const [old] = await t.query<{ kind: ItemKind; answers: number }>(
-        'select kind, (select count(*)::int from form_answers a where a.item_id = form_items.id) as answers from form_items where id = $1 and form_id = $2',
+      const [old] = await t.query<{ kind: ItemKind; options: string[]; points: number; answers: number }>(
+        'select kind, options, points, (select count(*)::int from form_answers a where a.item_id = form_items.id) as answers from form_items where id = $1 and form_id = $2',
         [id, formId]
       );
       if (!old) throw new FormError('not-found');
-      if (Number(old.answers) > 0 && old.kind !== it.kind) throw new FormError('item-has-answers');
+      const answered = Number(old.answers) > 0;
+      if (answered && old.kind !== it.kind) throw new FormError('item-has-answers');
+      if (marksFrozen && it.points !== old.points) throw new FormError('scored-locked');
+      if (answered && isChoice(it.kind)) await followRenamedOptions(t, id, old.options ?? [], it.options);
       await t.query('update form_items set kind = $3, label = $4, options = $5, required = $6, correct = $7, points = $8 where id = $1 and form_id = $2', [
         id, formId, it.kind, it.label, JSON.stringify(it.options), it.required, JSON.stringify(it.correct), it.points,
       ]);
       await audit(t, adminId, 'form.item.update', `form_item:${id}`, { form: formId });
-      if (f.kind === 'exam' && Number(old.answers) > 0) await rescoreItem(t, id, it);
+      if (f.kind === 'exam' && answered) await rescoreItem(t, id, it);
     }
-    if (f.kind === 'exam' && f.started > 0) await recomputeForm(t, formId);
+    if (f.kind === 'exam' && f.handedIn > 0) await recomputeForm(t, formId);
     return id;
   });
 }
@@ -279,13 +309,35 @@ export async function moveItem(db: Db, adminId: number, formId: number, itemId: 
 export async function deleteItem(db: Db, adminId: number, formId: number, itemId: number) {
   await db.tx(async (t) => {
     const f = await lockForm(t, formId);
-    const [row] = await t.query<{ answers: number }>('select (select count(*)::int from form_answers a where a.item_id = form_items.id) as answers from form_items where id = $1 and form_id = $2', [itemId, formId]);
+    const [row] = await t.query<{ answers: number; points: number }>('select points, (select count(*)::int from form_answers a where a.item_id = form_items.id) as answers from form_items where id = $1 and form_id = $2', [itemId, formId]);
     if (!row) return;
     if (Number(row.answers) > 0) throw new FormError('item-has-answers');
+    if (f.kind === 'exam' && f.handedIn > 0 && row.points > 0) throw new FormError('scored-locked');
     await t.query('delete from form_items where id = $1 and form_id = $2', [itemId, formId]);
     await audit(t, adminId, 'form.item.delete', `form_item:${itemId}`, { form: formId });
-    if (f.kind === 'exam' && f.started > 0) await recomputeForm(t, formId);
   });
+}
+
+/**
+ * For a question that already has answers: options may be corrected where they stand, or added at the end.
+ * Removing or reordering is refused, because the stored answers could no longer be matched to what was asked.
+ * The stored answers are rewritten to the corrected text in the same transaction.
+ */
+async function followRenamedOptions(t: Db, itemId: number, before: string[], after: string[]) {
+  if (after.length < before.length) throw new FormError('options-locked');
+  const renamed = new Map<string, string>();
+  for (const [i, old] of before.entries()) {
+    if (after[i] === old) continue;
+    if (before.includes(after[i])) throw new FormError('options-locked'); // an existing option moved: a reorder, not a correction
+    renamed.set(old, after[i]);
+  }
+  if (after.slice(before.length).some((o) => before.includes(o))) throw new FormError('options-locked'); // an old option moved to the end
+  if (!renamed.size) return;
+  const rows = await t.query<{ response_id: number; answer: AnswerValue }>('select response_id, answer from form_answers where item_id = $1', [itemId]);
+  for (const r of rows) {
+    const value = Array.isArray(r.answer) ? r.answer.map((v) => renamed.get(v) ?? v) : typeof r.answer === 'string' ? (renamed.get(r.answer) ?? r.answer) : r.answer;
+    await t.query('update form_answers set answer = $3 where item_id = $1 and response_id = $2', [itemId, r.response_id, JSON.stringify(value)]);
+  }
 }
 
 // ---------------------------------------------------------------- marks
@@ -347,6 +399,18 @@ export async function gradeResponse(db: Db, adminId: number, formId: number, res
   });
 }
 
+/**
+ * «إعادة المحاولة»: removes a timed attempt that was not handed in (still running, or ended empty), so its
+ * student can start again from any browser. A handed-in response is removed with deleteResponse instead.
+ */
+export async function resetAttempt(db: Db, adminId: number, formId: number, responseId: number) {
+  return db.tx(async (t) => {
+    const rows = await t.query('delete from form_responses where id = $1 and form_id = $2 and submitted_at is null returning id', [responseId, formId]);
+    if (rows.length) await audit(t, adminId, 'form.response.reset', `form_response:${responseId}`, { form: formId });
+    return rows.length > 0;
+  });
+}
+
 export async function deleteResponse(db: Db, adminId: number, formId: number, responseId: number) {
   await db.tx(async (t) => {
     const rows = await t.query('delete from form_responses where id = $1 and form_id = $2 returning id', [responseId, formId]);
@@ -354,10 +418,52 @@ export async function deleteResponse(db: Db, adminId: number, formId: number, re
   });
 }
 
-/** Answers older than the retention period on /privacy are deleted. Runs on its own whenever forms are used. */
-export async function purgeOldResponses(db: Db) {
+/**
+ * Housekeeping, run whenever forms are used (admin pages, the public throttle check):
+ * - answers older than the retention period on /privacy are deleted, and throttle records after a day;
+ * - an anonymous survey that no longer takes answers forgets its phone fingerprints;
+ * - a timed attempt whose time ran out with saved answers is handed in as it stood.
+ */
+export async function purgeOldResponses(db: Db, now = new Date()) {
   await db.query(`delete from form_responses where started_at < now() - interval '${RETENTION_DAYS} days'`);
   await db.query(`delete from form_submit_attempts where created_at < now() - interval '1 day'`);
+  await db.query(
+    `update form_responses r set phone_key = null, dedupe_key = null from forms f
+     where f.id = r.form_id and f.anonymous and r.phone_key is not null and (not f.is_open or f.closes_at <= $1)`,
+    [now]
+  );
+  await finalizeExpired(db, null, now);
+}
+
+/**
+ * Hands in timed attempts whose deadline (plus the grace) has passed and that have saved answers: the start
+ * screen promises the answers are sent when the time runs out, even with the page closed. Attempts with nothing
+ * saved stay as «انتهى الوقت دون تسليم».
+ */
+export async function finalizeExpired(db: Db, formId: number | null, now = new Date()) {
+  const cutoff = new Date(now.getTime() - GRACE_MS);
+  const due = await db.query<{ id: number; form_id: number }>(
+    `select r.id, r.form_id from form_responses r
+     where r.submitted_at is null and r.deadline_at is not null and r.deadline_at < $1 ${formId ? 'and r.form_id = $2' : ''}
+       and exists (select 1 from form_answers a where a.response_id = r.id)`,
+    formId ? [cutoff, formId] : [cutoff]
+  );
+  for (const r of due) {
+    await db.tx(async (t) => {
+      const done = await t.query('update form_responses set submitted_at = deadline_at where id = $1 and submitted_at is null returning id', [r.id]);
+      if (!done.length) return;
+      const [form] = await t.query<{ kind: FormKind }>('select kind from forms where id = $1', [r.form_id]);
+      if (form.kind !== 'exam') return;
+      const items = await t.query<{ id: number; kind: ItemKind; correct: string[]; points: number }>('select id, kind, correct, points from form_items where form_id = $1', [r.form_id]);
+      const answers = await t.query<{ item_id: number; answer: AnswerValue }>('select item_id, answer from form_answers where response_id = $1', [r.id]);
+      for (const a of answers) {
+        const item = items.find((i) => Number(i.id) === Number(a.item_id));
+        const mark = item ? scoreAnswer(item, a.answer) : { isCorrect: null, points: null };
+        await t.query('update form_answers set is_correct = $3, points_awarded = $4 where response_id = $1 and item_id = $2', [r.id, a.item_id, mark.isCorrect, mark.points]);
+      }
+      await recomputeResponses(t, Number(r.form_id), [Number(r.id)]);
+    });
+  }
 }
 
 // ---------------------------------------------------------------- sending to a course
@@ -371,7 +477,7 @@ export async function listCourseStudents(db: Db, formId: number, now = new Date(
   const rows = await db.query<{ id: number; full_name: string; birth_year: number; phone: string; guardian_phone: string | null; sent_at: Date | null; responded: boolean }>(
     `select s.id, s.full_name, s.birth_year, s.phone, s.guardian_phone, i.sent_at,
             exists (select 1 from form_responses r where r.form_id = $1 and r.submitted_at is not null
-                    and (r.student_id = s.id or (r.phone = s.phone and r.respondent_name = s.full_name))) as responded
+                    and (r.student_id = s.id or (r.respondent_name = s.full_name and (r.phone = s.phone or r.phone = s.guardian_phone)))) as responded
      from registrations g join students s on s.id = g.student_id
      left join form_invites i on i.form_id = $1 and i.student_id = s.id
      where g.course_id = $2 and g.status = 'accepted'
@@ -405,21 +511,22 @@ export async function setInviteSent(db: Db, adminId: number, formId: number, stu
 
 export type ResponseRow = {
   id: number; name: string | null; phone: string | null; startedAt: Date; deadlineAt: Date | null; submittedAt: Date | null;
-  score: number | null; maxScore: number | null; needsGrading: boolean; passed: boolean | null;
+  score: number | null; maxScore: number | null; needsGrading: boolean; passed: boolean | null; fromAccount: boolean;
 };
 
-type ResponseDbRow = { id: number; respondent_name: string | null; phone: string | null; started_at: Date; deadline_at: Date | null; submitted_at: Date | null; score: number | null; max_score: number | null; needs_grading: boolean; passed: boolean | null };
+type ResponseDbRow = { id: number; respondent_name: string | null; phone: string | null; started_at: Date; deadline_at: Date | null; submitted_at: Date | null; score: number | null; max_score: number | null; needs_grading: boolean; passed: boolean | null; from_account: boolean };
 
 const toResponse = (r: ResponseDbRow): ResponseRow => ({
   id: Number(r.id), name: r.respondent_name, phone: r.phone, startedAt: new Date(r.started_at), deadlineAt: date(r.deadline_at), submittedAt: date(r.submitted_at),
-  score: r.score, maxScore: r.max_score, needsGrading: r.needs_grading, passed: r.passed,
+  score: r.score, maxScore: r.max_score, needsGrading: r.needs_grading, passed: r.passed, fromAccount: r.from_account,
 });
 
-const RESPONSE_SELECT = 'select id, respondent_name, phone, started_at, deadline_at, submitted_at, score, max_score, needs_grading, passed from form_responses';
+const RESPONSE_SELECT = 'select id, respondent_name, phone, started_at, deadline_at, submitted_at, score, max_score, needs_grading, passed, (student_id is not null) as from_account from form_responses';
 
 export const MAX_LISTED = 1000;
 
 export async function listResponses(db: Db, formId: number): Promise<ResponseRow[]> {
+  await finalizeExpired(db, formId);
   const rows = await db.query<ResponseDbRow>(`${RESPONSE_SELECT} where form_id = $1 order by coalesce(submitted_at, started_at) desc, id desc limit ${MAX_LISTED}`, [formId]);
   return rows.map(toResponse);
 }
@@ -518,6 +625,7 @@ const csvDate = (d: Date | null) => {
 
 /** Every handed-in response as CSV for Excel. The export itself is recorded in the audit log. */
 export async function exportResponsesCsv(db: Db, adminId: number, formId: number) {
+  await finalizeExpired(db, formId);
   const form = await getForm(db, formId);
   if (!form) throw new FormError('not-found');
   const responses = await db.query<ResponseDbRow>(`${RESPONSE_SELECT} where form_id = $1 and submitted_at is not null order by submitted_at, id`, [formId]);

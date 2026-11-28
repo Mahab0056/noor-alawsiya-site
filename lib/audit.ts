@@ -66,6 +66,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'form.item.delete': 'حذف سؤالاً من نموذج',
   'form.response.grade': 'صحّح إجابة في نموذج',
   'form.response.delete': 'حذف إجابة من نموذج',
+  'form.response.reset': 'أعاد المحاولة لطالب في نموذج',
   'form.invite.sent': 'علّم أن رابط نموذج أُرسل إلى طالب',
   'form.invite.unsent': 'ألغى علامة «أُرسل» عن طالب في نموذج',
   'form.export': 'صدّر إجابات نموذج إلى ملف CSV',
@@ -113,7 +114,7 @@ export async function listAudit(db: Db, filter: { adminId?: number | null; secti
   );
   const names = await targetNames(db, rows);
   return rows.map((r) => {
-    const { text, href } = describeTarget(r.target, r.detail, names);
+    const { text, href } = describeTarget(r.action, r.target, r.detail, names);
     return {
       id: Number(r.id),
       adminId: r.admin_id === null ? null : Number(r.admin_id),
@@ -178,7 +179,7 @@ async function targetNames(db: Db, rows: Raw[]) {
   return names;
 }
 
-function describeTarget(target: string | null, detail: Record<string, unknown> | null, names: Map<string, string>): { text: string | null; href: string | null } {
+function describeTarget(action: string, target: string | null, detail: Record<string, unknown> | null, names: Map<string, string>): { text: string | null; href: string | null } {
   const t = parse(target);
   if (!t) return { text: target, href: null };
   const name = names.get(`${t.type}:${t.ref}`);
@@ -216,6 +217,8 @@ function describeTarget(target: string | null, detail: Record<string, unknown> |
       const formName = form === null ? undefined : names.get(`form:${form}`);
       if (!formName) return { text: 'نموذج محذوف', href: null };
       if (t.type === 'form_item') return { text: `${name ? `«${name}»` : 'سؤال محذوف'} في ${formName}`, href: `/admin/forms/${form}#items` };
+      // A reset removes the attempt that was not handed in, so the student starts again: the entry points at the results.
+      if (action === 'form.response.reset') return { text: formName, href: `/admin/forms/${form}/results` };
       const exists = names.has(`form_response:${t.ref}`);
       return {
         text: `${exists ? `الإجابة رقم ${ar(Number(t.ref))}` : 'إجابة محذوفة'} في ${formName}`,

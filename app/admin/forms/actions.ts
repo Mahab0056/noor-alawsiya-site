@@ -12,6 +12,7 @@ import {
   FormError,
   gradeResponse,
   moveItem,
+  resetAttempt,
   saveItem,
   setFormOpen,
   setInviteSent,
@@ -222,6 +223,15 @@ export async function gradeAction(form: FormData) {
     throw e;
   }
   redirect(`/admin/forms/${formId}/results?r=${responseId}&graded=1#response`);
+}
+
+export async function resetAttemptAction(form: FormData) {
+  const admin = await requireAdmin();
+  const formId = num(form, 'formId');
+  const responseId = num(form, 'responseId');
+  if (!formId || !responseId) redirect('/admin/forms');
+  await resetAttempt(await getDb(), admin.id, formId, responseId);
+  redirect(`/admin/forms/${formId}/results?reset=1`);
 }
 
 export async function deleteResponseAction(form: FormData) {

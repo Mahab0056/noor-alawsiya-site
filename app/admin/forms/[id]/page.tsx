@@ -10,7 +10,7 @@ import { ItemEditor } from '@/components/forms/ItemEditor';
 import { countRequests } from '@/lib/admin';
 import { ar } from '@/lib/data';
 import { getDb } from '@/lib/db';
-import { getForm, listCourses } from '@/lib/forms';
+import { getForm, listCourses, purgeOldResponses } from '@/lib/forms';
 import { refusalText } from '@/lib/forms-messages';
 import { arCount, isAutoScored, isChoice, isText, ITEM_KIND_LABEL, NOUN, parseId, toBaghdadInput } from '@/lib/forms-rules';
 import { requireAdmin } from '@/lib/session';
@@ -32,6 +32,7 @@ async function Editor({ params, searchParams }: Pick<PageProps<'/admin/forms/[id
   const formId = parseId(id);
   if (!formId) notFound();
   const db = await getDb();
+  await purgeOldResponses(db);
   const [form, counts, courses] = await Promise.all([getForm(db, formId), countRequests(db), listCourses(db)]);
   if (!form) notFound();
   const exam = form.kind === 'exam';
@@ -41,7 +42,7 @@ async function Editor({ params, searchParams }: Pick<PageProps<'/admin/forms/[id
 
   return (
     <AdminShell admin={admin} current="forms" pending={counts.pending}>
-      <FormHeader form={form} tab="build" started={form.started} notice={refusalText(sp.e)} />
+      <FormHeader form={form} tab="build" started={form.started} running={form.running} notice={refusalText(sp.e)} />
       {sp.new === '1' ? (
         <p className="alert ok" role="status">
           أُنشئ النموذج مغلقاً. أضف الأسئلة، وراجع الإعدادات في الأسفل، ثم اضغط «فتح النموذج» واذهب إلى «الإرسال».
@@ -117,7 +118,7 @@ async function Editor({ params, searchParams }: Pick<PageProps<'/admin/forms/[id
         </div>
         <div className="card q" id="editor">
           <h2 className="qh">{editing ? `تعديل السؤال ${ar(form.items.indexOf(editing) + 1)}` : 'سؤال جديد'}</h2>
-          <ItemEditor key={editing?.id ?? 'new'} formId={form.id} formKind={form.kind} item={editing} locked={(editing?.answers ?? 0) > 0} />
+          <ItemEditor key={editing?.id ?? 'new'} formId={form.id} formKind={form.kind} item={editing} locked={(editing?.answers ?? 0) > 0} marksFrozen={exam && form.responses > 0} />
         </div>
       </div>
 
@@ -130,6 +131,7 @@ async function Editor({ params, searchParams }: Pick<PageProps<'/admin/forms/[id
           formId={form.id}
           courses={courses}
           locked={form.started > 0}
+          running={form.running}
           initial={{
             kind: form.kind,
             title: form.title,

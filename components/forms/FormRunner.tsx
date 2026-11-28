@@ -1,47 +1,72 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { startExamAction, submitFormAction, type RunnerState } from '@/app/f/actions';
+import { newResponseAction, saveDraftAction, startExamAction, submitFormAction, type RunnerState } from '@/app/f/actions';
 import type { PublicResult } from '@/lib/form-public';
-import { answerKey, arCount, arNum, clock, FORM_KIND_LABEL, isText, LIMITS, NOUN, optionsOf, RATING_ENDS, RATING_MAX, type FieldErrors, type FormKind, type PublicItem } from '@/lib/forms-rules';
+import {
+  answerKey,
+  arCount,
+  arNum,
+  clock,
+  FORM_KIND_LABEL,
+  isText,
+  LIMITS,
+  NOUN,
+  optionsOf,
+  RATING_ENDS,
+  RATING_MAX,
+  shouldAutoSubmit,
+  type DraftAnswers,
+  type FieldErrors,
+  type PublicItem,
+  type RunnerForm,
+} from '@/lib/forms-rules';
 import { Field, fieldProps } from '../Field';
 import { Icon } from '../Icon';
 
-export type RunnerForm = {
-  token: string;
-  kind: FormKind;
-  title: string;
-  description: string;
-  courseName: string | null;
-  closesAt: string | null; // already formatted on the server
-  timeLimitMinutes: number | null;
-  totalPoints: number;
-  manualMarks: boolean;
-  items: PublicItem[];
-  asks: { name: boolean; phone: boolean };
-  anonymous: boolean;
-};
-
 type Prefill = { name: string; phone: string } | null;
-type Attempt = { name: string; deadline: number; serverNow: number };
-type Answers = Record<string, string | string[]>;
+type Attempt = { id: number; name: string; deadline: number; serverNow: number; draft: DraftAnswers };
+type Answers = DraftAnswers;
+type Mode = 'fill' | 'start' | 'timed' | 'done';
 
 /**
  * The form a respondent fills in at /f/<token>.
- * fill: untimed, everything on one page. start: a timed exam before its clock starts (questions not shown yet).
- * timed: the clock is running on the server; the page counts down and hands the answers in by itself at zero.
+ * fill: untimed, everything on one page. start: a timed exam before its clock starts (its questions are not even sent).
+ * timed: the clock is running on the server; answers are saved as they are given, and handed in by the page at zero.
+ * done: this browser's handed-in response, with its result.
  */
-export function FormRunner({ form, mode, prefill, attempt, expired, submitted }: { form: RunnerForm; mode: 'fill' | 'start' | 'timed'; prefill: Prefill; attempt?: Attempt; expired?: boolean; submitted?: boolean }) {
+export function FormRunner({
+  form,
+  mode,
+  prefill,
+  attempt,
+  expired,
+  result,
+  canAnswerAgain,
+}: {
+  form: RunnerForm;
+  mode: Mode;
+  prefill: Prefill;
+  attempt?: Attempt;
+  expired?: boolean;
+  result?: PublicResult;
+  canAnswerAgain?: boolean;
+}) {
   return (
     <>
       <Head form={form} />
-      {mode === 'start' ? <StartExam form={form} prefill={prefill} expired={expired} submitted={submitted} /> : <Answer form={form} prefill={prefill} attempt={mode === 'timed' ? attempt : undefined} />}
+      {mode === 'done' && result ? (
+        <Result form={form} result={result} canAnswerAgain={Boolean(canAnswerAgain)} />
+      ) : mode === 'start' ? (
+        <StartExam form={form} prefill={prefill} expired={expired} />
+      ) : (
+        <Answer form={form} prefill={prefill} attempt={mode === 'timed' ? attempt : undefined} />
+      )}
     </>
   );
 }
 
 function Head({ form }: { form: RunnerForm }) {
-  const n = form.items.length;
   return (
     <div className="card fp-head">
       <div className="fp-tags">
@@ -53,7 +78,7 @@ function Head({ form }: { form: RunnerForm }) {
       <ul className="fp-facts">
         <li>
           <Icon name="list" size="s" />
-          {arCount(n, NOUN.question)}
+          {arCount(form.itemCount, NOUN.question)}
         </li>
         {form.kind === 'exam' && form.totalPoints > 0 ? (
           <li>
@@ -106,7 +131,7 @@ function Identity({ form, prefill, name, phone, setName, setPhone, errors }: { f
         <Field
           id="phone"
           label="رقم الهاتف"
-          hint={form.anonymous ? 'لمنع تكرار الإجابة فقط: لا يُحفظ الرقم ولا يظهر للإدارة.' : 'رقم عراقي، مثل 07701234567. للقاصر رقم ولي الأمر.'}
+          hint={form.anonymous ? 'لمنع تكرار الإجابة فقط: لا يظهر الرقم للإدارة.' : 'رقم عراقي، مثل 07701234567. للقاصر رقم ولي الأمر.'}
           error={errors.phone}
           required
         >
@@ -127,13 +152,13 @@ const without = (errors: FieldErrors, key: string) => (errors[key] ? Object.from
 
 function useFocusFirstError(state: RunnerState, root: RefObject<HTMLElement | null>, top: RefObject<HTMLElement | null>) {
   useEffect(() => {
-    if (!state || state.result) return;
+    if (!state?.message) return;
     const bad = root.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     (bad ?? top.current)?.focus();
   }, [state, root, top]);
 }
 
-function StartExam({ form, prefill, expired, submitted }: { form: RunnerForm; prefill: Prefill; expired?: boolean; submitted?: boolean }) {
+function StartExam({ form, prefill, expired }: { form: RunnerForm; prefill: Prefill; expired?: boolean }) {
   const [name, setName] = useState(prefill?.name ?? '');
   const [phone, setPhone] = useState(prefill?.phone ?? '');
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -146,6 +171,8 @@ function StartExam({ form, prefill, expired, submitted }: { form: RunnerForm; pr
   const top = useRef<HTMLParagraphElement>(null);
   const ready = useHydrated();
   useFocusFirstError(state, root, top);
+  const minutes = form.minutesIfStartedNow ?? form.timeLimitMinutes ?? 0;
+  const shortened = form.timeLimitMinutes !== null && minutes < form.timeLimitMinutes;
 
   return (
     <form action={action} ref={root} noValidate>
@@ -154,8 +181,6 @@ function StartExam({ form, prefill, expired, submitted }: { form: RunnerForm; pr
         <p className="alert bad" role="alert" ref={top} tabIndex={-1}>
           {state.message}
         </p>
-      ) : submitted ? (
-        <p className="alert ok">سلّمت هذا الامتحان من هذا المتصفح. شكراً لك.</p>
       ) : expired ? (
         <p className="alert bad">انتهى وقت محاولتك السابقة قبل التسليم.</p>
       ) : null}
@@ -170,27 +195,123 @@ function StartExam({ form, prefill, expired, submitted }: { form: RunnerForm; pr
       />
       <div className="card q fp-rules">
         <h2 className="qh">قبل أن تبدأ</h2>
+        {shortened ? (
+          <p className="alert info">
+            يُغلق الامتحان في {form.closesAt}، فإن بدأت الآن فلديك {arCount(minutes, NOUN.minute)} فقط، لا {arCount(form.timeLimitMinutes ?? 0, NOUN.minute)}.
+          </p>
+        ) : null}
         <ul>
-          <li>يبدأ العدّ حين تضغط «ابدأ الامتحان»، ومدته {arCount(form.timeLimitMinutes ?? 0, NOUN.minute)}، ولا يتوقف إذا أغلقت الصفحة.</li>
-          <li>إذا انقطع الاتصال فافتح الرابط نفسه وأدخل الاسم والرقم نفسيهما لتكمل في الوقت الباقي.</li>
-          <li>تُرسل إجاباتك تلقائياً عند انتهاء الوقت.</li>
+          <li>يبدأ العدّ حين تضغط «ابدأ الامتحان»، ومدته {arCount(minutes, NOUN.minute)}، ولا يتوقف إذا أغلقت الصفحة.</li>
+          <li>تُحفظ إجاباتك أولاً بأول. إذا انقطع الاتصال فافتح الرابط نفسه من المتصفح نفسه لتكمل في الوقت الباقي.</li>
+          <li>تُرسل إجاباتك المحفوظة تلقائياً عند انتهاء الوقت.</li>
         </ul>
       </div>
-      <button className="btn k fp-go" type="submit" disabled={pending || !ready}>
+      <button className="btn k fp-go" type="submit" disabled={pending || !ready || minutes <= 0}>
         {!ready ? 'جارٍ تحميل الصفحة…' : pending ? 'جارٍ البدء…' : 'ابدأ الامتحان'}
       </button>
     </form>
   );
 }
 
+const SAVE_AFTER_MS = 1200;
+
+/**
+ * Saves a running attempt's answers: at once in this browser, and on the server shortly after each change.
+ * onRestore merges what this browser kept (after a reload or a dropped connection) and returns the result,
+ * which is then saved to the server too.
+ */
+function useDraft(token: string, attempt: Attempt | undefined, onRestore: (kept: Answers) => Answers | null) {
+  const key = attempt ? `noor-form:${token}:${attempt.id}` : null;
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
+  const timer = useRef<number | null>(null);
+  const latest = useRef<Answers>({});
+  const onRestoreRef = useRef(onRestore);
+  const queueRef = useRef<(next: Answers) => void>(() => {});
+  const flushRef = useRef<() => void>(() => {});
+
+  const flush = async () => {
+    timer.current = null;
+    setStatus('saving');
+    try {
+      setStatus((await saveDraftAction(token, latest.current)) ? 'saved' : 'offline');
+    } catch {
+      setStatus('offline');
+    }
+  };
+
+  const queue = (next: Answers) => {
+    if (!key) return;
+    latest.current = next;
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // private mode or full storage: the server copy still works
+    }
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, SAVE_AFTER_MS);
+  };
+
+  const forget = () => {
+    if (!key) return;
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // nothing to do
+    }
+  };
+
+  useEffect(() => {
+    onRestoreRef.current = onRestore;
+    queueRef.current = queue;
+    flushRef.current = () => void flush();
+  });
+
+  // Back from a reload or a dropped connection: what this browser kept is at least as new as the server's copy.
+  useEffect(() => {
+    if (!key) return;
+    let kept: unknown = null;
+    try {
+      kept = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    } catch {
+      kept = null;
+    }
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return;
+    const merged = onRestoreRef.current(kept as Answers);
+    if (merged) queueRef.current(merged);
+  }, [key]);
+
+  // Leaving the page or switching apps: save now rather than in a moment.
+  useEffect(() => {
+    if (!key) return;
+    const onHide = () => {
+      if (document.visibilityState !== 'hidden' || !timer.current) return;
+      window.clearTimeout(timer.current);
+      flushRef.current();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [key]);
+
+  return { status, queue, forget };
+}
+
 function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill; attempt?: Attempt }) {
   const [name, setName] = useState(prefill?.name ?? '');
   const [phone, setPhone] = useState(prefill?.phone ?? '');
-  const [answers, setAnswers] = useState<Answers>({});
+  const [answers, setAnswers] = useState<Answers>(attempt?.draft ?? {});
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [state, action, pending] = useActionState(async (prev: RunnerState, form: FormData) => {
-    const result = await submitFormAction(prev, form);
+  const known = new Set(form.items.map((i) => answerKey(i.id)));
+  const draft = useDraft(form.token, attempt, (kept) => {
+    const valid = Object.fromEntries(Object.entries(kept).filter(([k, v]) => known.has(k) && (typeof v === 'string' || (Array.isArray(v) && v.every((x) => typeof x === 'string')))));
+    if (!Object.keys(valid).length) return null;
+    const merged = { ...answers, ...valid };
+    setAnswers(merged);
+    return merged;
+  });
+  const [state, action, pending] = useActionState(async (prev: RunnerState, data: FormData) => {
+    const result = await submitFormAction(prev, data);
     setErrors(result?.errors ?? {});
+    if (!result?.message) draft.forget();
     return result;
   }, undefined);
   const root = useRef<HTMLFormElement>(null);
@@ -200,22 +321,28 @@ function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill
   useFocusFirstError(state, root, top);
   const exam = form.kind === 'exam';
 
+  // Hand in at zero, but only if the clock reached zero while the page was open, or there are answers to keep:
+  // a page opened after the deadline never sends an empty exam.
   const left = useCountdown(attempt);
+  const sawTimeLeft = useRef(false);
   const fired = useRef(false);
+  const hasAnswers = Object.keys(answers).length > 0;
   useEffect(() => {
-    if (left === null || left > 0 || fired.current || state?.result) return;
+    if (left !== null && left > 0) sawTimeLeft.current = true;
+    if (fired.current || !shouldAutoSubmit({ left, sawTimeLeft: sawTimeLeft.current, hasAnswers, busy: pending })) return;
     fired.current = true;
     if (auto.current) auto.current.value = '1';
     root.current?.requestSubmit();
-  }, [left, state]);
-
-  if (state?.result) return <Result form={form} result={state.result} />;
+  }, [left, hasAnswers, pending]);
 
   const set = (item: PublicItem, value: string | string[]) => {
-    setAnswers((old) => ({ ...old, [answerKey(item.id)]: value }));
+    const next = { ...answers, [answerKey(item.id)]: value };
+    setAnswers(next);
     setErrors((e) => without(e, answerKey(item.id)));
+    draft.queue(next);
   };
   const count = Object.keys(errors).length;
+  const late = left !== null && left <= 0;
 
   return (
     <form action={action} ref={root} noValidate>
@@ -224,8 +351,13 @@ function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill
       {left !== null ? (
         <div className={`fp-timer${left <= 60_000 ? ' low' : ''}`} role="timer" aria-label="الوقت المتبقي">
           <Icon name="clock" size="s" />
-          الوقت المتبقي <b className="num">{clock(left)}</b>
-          {left <= 0 ? <span>· جارٍ التسليم…</span> : null}
+          {late ? (
+            <span>{pending ? 'انتهى الوقت · جارٍ التسليم…' : 'انتهى الوقت. سلّم الآن ما أجبت عنه.'}</span>
+          ) : (
+            <>
+              الوقت المتبقي <b className="num">{clock(left)}</b>
+            </>
+          )}
         </div>
       ) : null}
       {state?.message ? (
@@ -236,8 +368,13 @@ function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill
       ) : null}
 
       {attempt ? (
-        <p className="alert info">
-          تجيب باسم <b>{attempt.name}</b>.
+        <p className="alert info fp-who">
+          <span>
+            تجيب باسم <b>{attempt.name}</b>.
+          </span>
+          <span className="fp-saved" role="status">
+            {draft.status === 'saving' ? 'جارٍ الحفظ…' : draft.status === 'saved' ? 'حُفظت إجاباتك' : draft.status === 'offline' ? 'لم تُحفظ: تحقق من الاتصال' : ''}
+          </span>
         </p>
       ) : (
         <Identity
@@ -346,24 +483,39 @@ function Question({ item, n, exam, value, onChange, error }: { item: PublicItem;
   );
 }
 
-function Result({ form, result }: { form: RunnerForm; result: PublicResult }) {
+function AnswerAgain({ token }: { token: string }) {
+  const ready = useHydrated();
+  return (
+    <form action={newResponseAction} className="fp-again">
+      <input type="hidden" name="token" value={token} />
+      <button className="btn w" type="submit" disabled={!ready}>
+        إجابة جديدة باسم آخر
+      </button>
+      <span className="hint">لشخص آخر يستعمل هذا الجهاز نفسه.</span>
+    </form>
+  );
+}
+
+function Result({ form, result, canAnswerAgain }: { form: RunnerForm; result: PublicResult; canAnswerAgain: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
-    window.scrollTo({ top: 0 });
   }, []);
   const exam = form.kind === 'exam';
   if (!result.showScore) {
     return (
-      <div className="card fp-done" role="status">
-        <span className="ic">
-          <Icon name="check" size="l" />
-        </span>
-        <h2 ref={heading} tabIndex={-1}>
-          شكراً لك، وصلت إجابتك
-        </h2>
-        <p>{exam ? 'سلّمت الامتحان. تعلن إدارة المدرسة النتيجة.' : 'نشكر وقتك. إجابتك تساعد المدرسة على تحسين دوراتها.'}</p>
-      </div>
+      <>
+        <div className="card fp-done" role="status">
+          <span className="ic">
+            <Icon name="check" size="l" />
+          </span>
+          <h2 ref={heading} tabIndex={-1}>
+            شكراً لك، وصلت إجابتك
+          </h2>
+          <p>{exam ? 'سلّمت الامتحان. تعلن إدارة المدرسة النتيجة.' : 'نشكر وقتك. إجابتك تساعد المدرسة على تحسين دوراتها.'}</p>
+        </div>
+        {canAnswerAgain ? <AnswerAgain token={form.token} /> : null}
+      </>
     );
   }
   const status = result.needsGrading ? { cls: 'warn', text: 'بانتظار تصحيح الإجابات المكتوبة' } : result.passed === null ? null : result.passed ? { cls: 'ok', text: 'ناجح' } : { cls: 'bad', text: 'لم تبلغ درجة النجاح' };
@@ -383,6 +535,13 @@ function Result({ form, result }: { form: RunnerForm; result: PublicResult }) {
         {status ? <span className={`tag ${status.cls}`}>{status.text}</span> : null}
         {result.needsGrading ? <p className="mute">الدرجة الحالية للأسئلة المصحَّحة تلقائياً. يصحّح الأستاذ الإجابات المكتوبة، وتعلن الإدارة النتيجة النهائية.</p> : null}
       </div>
+      {result.answersLater ? (
+        <p className="alert info">
+          {result.answersLater.at
+            ? `تظهر الإجابات الصحيحة هنا بعد انتهاء موعد الامتحان في ${result.answersLater.at}، حتى لا تصل إلى من لم يمتحن بعد. افتح الرابط نفسه من هذا المتصفح.`
+            : 'تظهر الإجابات الصحيحة هنا بعد إغلاق الامتحان، حتى لا تصل إلى من لم يمتحن بعد. افتح الرابط نفسه من هذا المتصفح.'}
+        </p>
+      ) : null}
       {result.review?.length ? (
         <div className="card q">
           <h2 className="qh">الإجابات الصحيحة</h2>
@@ -402,6 +561,7 @@ function Result({ form, result }: { form: RunnerForm; result: PublicResult }) {
           </ol>
         </div>
       ) : null}
+      {canAnswerAgain ? <AnswerAgain token={form.token} /> : null}
     </>
   );
 }
