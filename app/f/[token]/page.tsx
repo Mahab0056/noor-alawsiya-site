@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { FormRunner, type RunnerForm } from '@/components/forms/FormRunner';
 import { Logo } from '@/components/SiteChrome';
@@ -16,7 +17,6 @@ export const metadata: Metadata = {
   title: 'استبيان أو امتحان',
   description: 'نموذج من مدرسة نور الأوصياء للدراسات القرآنية.',
   robots: { index: false, follow: false },
-  referrer: 'no-referrer',
 };
 
 export default function PublicFormPage({ params }: PageProps<'/f/[token]'>) {
@@ -42,6 +42,7 @@ export default function PublicFormPage({ params }: PageProps<'/f/[token]'>) {
 
 async function Runner({ params }: Pick<PageProps<'/f/[token]'>, 'params'>) {
   const { token } = await params;
+  await connection(); // per request: the form opens and closes by the clock
   const db = await getDb();
   const now = new Date();
   const form = await getPublicForm(db, token, now);

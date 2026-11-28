@@ -1,9 +1,9 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, type RefObject } from 'react';
+import { useActionState, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { startExamAction, submitFormAction, type RunnerState } from '@/app/f/actions';
 import type { PublicResult } from '@/lib/form-public';
-import { answerKey, arNum, clock, FORM_KIND_LABEL, isText, LIMITS, optionsOf, RATING_ENDS, RATING_MAX, type FormKind, type PublicItem } from '@/lib/forms-rules';
+import { answerKey, arCount, arNum, clock, FORM_KIND_LABEL, isText, LIMITS, NOUN, optionsOf, RATING_ENDS, RATING_MAX, type FieldErrors, type FormKind, type PublicItem } from '@/lib/forms-rules';
 import { Field, fieldProps } from '../Field';
 import { Icon } from '../Icon';
 
@@ -53,7 +53,7 @@ function Head({ form }: { form: RunnerForm }) {
       <ul className="fp-facts">
         <li>
           <Icon name="list" size="s" />
-          {n === 1 ? 'سؤال واحد' : n === 2 ? 'سؤالان' : `${arNum(n)} ${n <= 10 ? 'أسئلة' : 'سؤالاً'}`}
+          {arCount(n, NOUN.question)}
         </li>
         {form.kind === 'exam' && form.totalPoints > 0 ? (
           <li>
@@ -64,7 +64,7 @@ function Head({ form }: { form: RunnerForm }) {
         {form.timeLimitMinutes ? (
           <li>
             <Icon name="clock" size="s" />
-            المدة {arNum(form.timeLimitMinutes)} دقيقة
+            المدة: {arCount(form.timeLimitMinutes, NOUN.minute)}
           </li>
         ) : null}
         {form.closesAt ? (
@@ -117,6 +117,14 @@ function Identity({ form, prefill, name, phone, setName, setPhone, errors }: { f
   );
 }
 
+/** False in the server HTML and until React has taken over the page, then true. */
+const noop = () => () => {};
+function useHydrated() {
+  return useSyncExternalStore(noop, () => true, () => false);
+}
+
+const without = (errors: FieldErrors, key: string) => (errors[key] ? Object.fromEntries(Object.entries(errors).filter(([k]) => k !== key)) : errors);
+
 function useFocusFirstError(state: RunnerState, root: RefObject<HTMLElement | null>, top: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!state || state.result) return;
@@ -128,11 +136,16 @@ function useFocusFirstError(state: RunnerState, root: RefObject<HTMLElement | nu
 function StartExam({ form, prefill, expired, submitted }: { form: RunnerForm; prefill: Prefill; expired?: boolean; submitted?: boolean }) {
   const [name, setName] = useState(prefill?.name ?? '');
   const [phone, setPhone] = useState(prefill?.phone ?? '');
-  const [state, action, pending] = useActionState<RunnerState, FormData>(startExamAction, undefined);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [state, action, pending] = useActionState(async (prev: RunnerState, form: FormData) => {
+    const result = await startExamAction(prev, form);
+    setErrors(result?.errors ?? {});
+    return result;
+  }, undefined);
   const root = useRef<HTMLFormElement>(null);
   const top = useRef<HTMLParagraphElement>(null);
+  const ready = useHydrated();
   useFocusFirstError(state, root, top);
-  const errors = state?.errors ?? {};
 
   return (
     <form action={action} ref={root} noValidate>
@@ -146,17 +159,25 @@ function StartExam({ form, prefill, expired, submitted }: { form: RunnerForm; pr
       ) : expired ? (
         <p className="alert bad">انتهى وقت محاولتك السابقة قبل التسليم.</p>
       ) : null}
-      <Identity form={form} prefill={prefill} name={name} phone={phone} setName={setName} setPhone={setPhone} errors={errors} />
+      <Identity
+        form={form}
+        prefill={prefill}
+        name={name}
+        phone={phone}
+        setName={(v) => (setName(v), setErrors((e) => without(e, 'name')))}
+        setPhone={(v) => (setPhone(v), setErrors((e) => without(e, 'phone')))}
+        errors={errors}
+      />
       <div className="card q fp-rules">
         <h2 className="qh">قبل أن تبدأ</h2>
         <ul>
-          <li>يبدأ العدّ حين تضغط «ابدأ الامتحان»، ومدته {arNum(form.timeLimitMinutes ?? 0)} دقيقة، ولا يتوقف إذا أغلقت الصفحة.</li>
+          <li>يبدأ العدّ حين تضغط «ابدأ الامتحان»، ومدته {arCount(form.timeLimitMinutes ?? 0, NOUN.minute)}، ولا يتوقف إذا أغلقت الصفحة.</li>
           <li>إذا انقطع الاتصال فافتح الرابط نفسه وأدخل الاسم والرقم نفسيهما لتكمل في الوقت الباقي.</li>
           <li>تُرسل إجاباتك تلقائياً عند انتهاء الوقت.</li>
         </ul>
       </div>
-      <button className="btn k fp-go" type="submit" disabled={pending}>
-        {pending ? 'جارٍ البدء…' : 'ابدأ الامتحان'}
+      <button className="btn k fp-go" type="submit" disabled={pending || !ready}>
+        {!ready ? 'جارٍ تحميل الصفحة…' : pending ? 'جارٍ البدء…' : 'ابدأ الامتحان'}
       </button>
     </form>
   );
@@ -166,12 +187,17 @@ function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill
   const [name, setName] = useState(prefill?.name ?? '');
   const [phone, setPhone] = useState(prefill?.phone ?? '');
   const [answers, setAnswers] = useState<Answers>({});
-  const [state, action, pending] = useActionState<RunnerState, FormData>(submitFormAction, undefined);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [state, action, pending] = useActionState(async (prev: RunnerState, form: FormData) => {
+    const result = await submitFormAction(prev, form);
+    setErrors(result?.errors ?? {});
+    return result;
+  }, undefined);
   const root = useRef<HTMLFormElement>(null);
   const top = useRef<HTMLParagraphElement>(null);
   const auto = useRef<HTMLInputElement>(null);
+  const ready = useHydrated();
   useFocusFirstError(state, root, top);
-  const errors = state?.errors ?? {};
   const exam = form.kind === 'exam';
 
   const left = useCountdown(attempt);
@@ -185,7 +211,10 @@ function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill
 
   if (state?.result) return <Result form={form} result={state.result} />;
 
-  const set = (item: PublicItem, value: string | string[]) => setAnswers((old) => ({ ...old, [answerKey(item.id)]: value }));
+  const set = (item: PublicItem, value: string | string[]) => {
+    setAnswers((old) => ({ ...old, [answerKey(item.id)]: value }));
+    setErrors((e) => without(e, answerKey(item.id)));
+  };
   const count = Object.keys(errors).length;
 
   return (
@@ -211,7 +240,15 @@ function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill
           تجيب باسم <b>{attempt.name}</b>.
         </p>
       ) : (
-        <Identity form={form} prefill={prefill} name={name} phone={phone} setName={setName} setPhone={setPhone} errors={errors} />
+        <Identity
+          form={form}
+          prefill={prefill}
+          name={name}
+          phone={phone}
+          setName={(v) => (setName(v), setErrors((e) => without(e, 'name')))}
+          setPhone={(v) => (setPhone(v), setErrors((e) => without(e, 'phone')))}
+          errors={errors}
+        />
       )}
 
       {form.items.map((item, i) => (
@@ -219,8 +256,8 @@ function Answer({ form, prefill, attempt }: { form: RunnerForm; prefill: Prefill
       ))}
 
       {exam && form.manualMarks ? <p className="hint fp-note">الإجابات المكتوبة يصحّحها الأستاذ، فقد تتغيّر الدرجة بعد التصحيح.</p> : null}
-      <button className="btn k fp-go" type="submit" disabled={pending}>
-        {pending ? 'جارٍ الإرسال…' : exam ? 'تسليم الامتحان' : 'إرسال الإجابات'}
+      <button className="btn k fp-go" type="submit" disabled={pending || !ready}>
+        {!ready ? 'جارٍ تحميل الصفحة…' : pending ? 'جارٍ الإرسال…' : exam ? 'تسليم الامتحان' : 'إرسال الإجابات'}
       </button>
     </form>
   );
@@ -254,7 +291,7 @@ function Question({ item, n, exam, value, onChange, error }: { item: PublicItem;
           {item.required ? <em aria-hidden="true"> *</em> : null}
           {item.required ? <span className="vh"> (مطلوب)</span> : null}
         </span>
-        {exam && item.points > 0 ? <span className="pts">{item.points === 1 ? 'درجة' : item.points === 2 ? 'درجتان' : `${arNum(item.points)} ${item.points <= 10 ? 'درجات' : 'درجة'}`}</span> : null}
+        {exam && item.points > 0 ? <span className="pts">{arCount(item.points, NOUN.point)}</span> : null}
       </legend>
       {isText(item.kind) ? (
         item.kind === 'short_text' ? (
