@@ -1,7 +1,7 @@
 /**
  * Browser only. Shrinks a picture before it is sent: a phone photo of 8 MB becomes a few hundred KB, and redrawing
  * it on a canvas drops the camera data inside the file (place, time, device). If the browser cannot do it, the
- * original file goes up and the server's own limits apply.
+ * original file goes up; the server then strips the hidden data itself (lib/image-meta.ts) and applies its own limits.
  */
 export async function shrinkImage(file: File, maxSide = 1600): Promise<{ blob: Blob; width: number; height: number } | null> {
   try {

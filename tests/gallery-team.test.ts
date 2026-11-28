@@ -6,17 +6,13 @@ import { ADMIN_REMEMBER_MS, createSession, destroySession, readSession } from '@
 import { resetDbForTests, type Db } from '@/lib/db';
 import { addGalleryImage, deleteGalleryImage, GalleryError, getGalleryImage, listGallery, MAX_IMAGE_BYTES, moveGalleryImage, setGalleryCaption, sniffImage } from '@/lib/gallery';
 import { addTeamMember, listTeam, removeTeamMember, TeamError } from '@/lib/team';
+import { JPEG, PNG, SVG, WEBP } from './images';
 
 let db: Db;
 let first: number;
 // Migration 0005 seeds the school's first admin; these tests look only at the admins they create.
 const mine = async () => (await listTeam(db)).filter((m) => m.email.endsWith('@example.test'));
 
-// The smallest headers that identify each type; the rest of the bytes are filler.
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
-const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1]);
-const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 
 const code = (p: Promise<unknown>, expected: string) =>
   assert.rejects(p, (e: Error) => (e instanceof GalleryError || e instanceof TeamError) && e.code === expected, `expected the error code ${expected}`);
