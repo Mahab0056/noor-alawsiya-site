@@ -53,7 +53,9 @@ test('pictures are added, read back, captioned, reordered and deleted', async ()
   const b = await addGalleryImage(db, first, { bytes: PNG, caption: '', width: 800, height: 800 });
   const c = await addGalleryImage(db, first, { bytes: WEBP, caption: 'حلقة التجويد', width: Number.NaN, height: -4 });
   assert.deepEqual((await listGallery(db)).map((g) => g.id), [a, b, c]);
-  assert.deepEqual((await listGallery(db))[0], { id: a, caption: 'محفل التخرّج', width: 1600, height: 1200 });
+  const { version, ...first0 } = (await listGallery(db))[0];
+  assert.deepEqual(first0, { id: a, caption: 'محفل التخرّج', width: 1600, height: 1200 });
+  assert.ok(version > 0, 'every picture has a version for its address');
   assert.deepEqual([(await listGallery(db))[2].width, (await listGallery(db))[2].height], [1200, 900], 'a bad size falls back to 4:3');
 
   const stored = await getGalleryImage(db, b);

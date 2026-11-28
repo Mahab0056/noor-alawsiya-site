@@ -43,12 +43,16 @@ export async function addTeamMember(db: Db, actorId: number, input: { name: stri
   });
 }
 
-/** Removes an admin and ends their sessions. Nobody removes themselves, so the panel is never left with no admin. */
+/**
+ * Removes an admin and ends their sessions. Nobody removes themselves, and the last admin is never removed.
+ * The admin rows are locked first, so two admins removing each other at the same moment cannot leave the panel
+ * with nobody: the second one waits, then finds they are no longer on the team.
+ */
 export async function removeTeamMember(db: Db, actorId: number, id: number) {
   if (id === actorId) throw new TeamError('self');
   await db.tx(async (t) => {
-    const [{ n }] = await t.query<{ n: number }>('select count(*)::int as n from admins');
-    if (n <= 1) throw new TeamError('last');
+    const team = (await t.query<{ id: string }>('select id from admins order by id for update')).map((r) => Number(r.id));
+    if (team.length <= 1 || !team.includes(actorId)) throw new TeamError('last');
     const rows = await t.query('delete from admins where id = $1 returning id', [id]);
     if (rows.length) await audit(t, actorId, 'admin.remove', `admin:${id}`);
   });

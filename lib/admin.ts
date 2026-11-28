@@ -132,3 +132,24 @@ export async function moveQuestion(db: Db, adminId: number, id: number, directio
     await audit(t, adminId, 'question.move', `question:${id}`, { direction });
   });
 }
+
+// ---------------------------------------------------------------- panel overview
+
+export type Overview = { pending: number; courses: number; hiddenCourses: number; registrationOpen: number; teachers: number; lessons: number; photos: number; admins: number; edits: number };
+
+/** The numbers on the panel's home screen, in one round trip. */
+export async function overviewCounts(db: Db): Promise<Overview> {
+  const [r] = await db.query<Record<keyof Overview, number>>(
+    `select
+       (select count(*)::int from registrations where status = 'pending') as pending,
+       (select count(*)::int from courses where published) as courses,
+       (select count(*)::int from courses where not published) as "hiddenCourses",
+       (select count(*)::int from courses where published and status = 'open' and registration_open) as "registrationOpen",
+       (select count(*)::int from teachers where published) as teachers,
+       (select count(*)::int from lessons) as lessons,
+       (select count(*)::int from gallery_images) as photos,
+       (select count(*)::int from admins) as admins,
+       (select count(*)::int from site_content) as edits`
+  );
+  return r;
+}

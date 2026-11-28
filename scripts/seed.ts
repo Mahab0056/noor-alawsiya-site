@@ -1,16 +1,16 @@
 /**
- * Fills an empty database with the school's courses and a starter questionnaire.
+ * Fills an empty database with a starter questionnaire. (The school's courses and teachers come with migration 0007.)
  * Safe to run again: each part is skipped when its table already has rows.
  *
- *   npm run seed            courses + starter questionnaire
- *   npm run seed -- --demo  also adds invented students and a demo admin (local PGlite only)
+ *   npm run seed            starter questionnaire
+ *   npm run seed -- --demo  also opens registration on the running courses and adds invented students
+ *                           and a demo admin (local PGlite only)
  */
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createAdmin } from '../lib/accounts';
 import { reviewRequest } from '../lib/admin';
-import { COURSES } from '../lib/data';
 import { getDb } from '../lib/db';
 import { listOpenCourses, listQuestions, register } from '../lib/registration';
 
@@ -21,15 +21,9 @@ async function main() {
   if (demo && process.env.DATABASE_URL) throw new Error('--demo is for the local PGlite database only. Unset DATABASE_URL.');
   const db = await getDb();
 
+  // The school's courses and teachers are copied by migration 0007 when the database is opened.
   const [{ n: courseCount }] = await db.query<{ n: string }>('select count(*) as n from courses');
-  if (Number(courseCount) === 0) {
-    for (const c of COURSES) {
-      await db.query('insert into courses (name, kind, description, teacher, place, started_on, status, published) values ($1, $2, $3, $4, $5, $6, $7, true)', [
-        c.name, c.kind, c.kindLabel, c.teacher, c.place, c.start, c.status,
-      ]);
-    }
-    console.log(`courses: added ${COURSES.length}`);
-  } else console.log('courses: already present, skipped');
+  console.log(`courses: ${courseCount} in the database (from migration 0007; manage them in /admin/courses)`);
 
   const [{ n: questionCount }] = await db.query<{ n: string }>('select count(*) as n from form_questions');
   if (Number(questionCount) === 0) {
@@ -56,6 +50,8 @@ async function seedDemo() {
   const [{ n }] = await db.query<{ n: string }>('select count(*) as n from students');
   if (Number(n) > 0) return console.log('demo: students already present, skipped');
 
+  // Migration 0007 copies the school's courses with registration closed; the demo opens it on the running ones.
+  await db.query(`update courses set registration_open = true where status = 'open'`);
   const courses = await listOpenCourses(db);
   const questions = await listQuestions(db);
   const [level, before, where, days] = questions;
