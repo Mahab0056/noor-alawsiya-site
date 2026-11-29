@@ -70,6 +70,17 @@ export const ACTION_LABEL: Record<string, string> = {
   'form.invite.sent': 'علّم أن رابط نموذج أُرسل إلى طالب',
   'form.invite.unsent': 'ألغى علامة «أُرسل» عن طالب في نموذج',
   'form.export': 'صدّر إجابات نموذج إلى ملف CSV',
+  'library.collection.add': 'أضاف مجموعة إلى المكتبة',
+  'library.collection.edit': 'عدّل مجموعة في المكتبة',
+  'library.collection.show': 'نشر مجموعة في المكتبة للزوار',
+  'library.collection.hide': 'أخفى مجموعة من المكتبة عن الزوار',
+  'library.collection.move': 'غيّر ترتيب مجموعة في المكتبة',
+  'library.item.add': 'أضاف فيديو إلى المكتبة',
+  'library.item.edit': 'عدّل فيديو في المكتبة',
+  'library.item.show': 'نشر فيديو في المكتبة للزوار',
+  'library.item.hide': 'أخفى فيديو في المكتبة عن الزوار',
+  'library.item.move': 'غيّر ترتيب فيديو في المكتبة',
+  'library.item.delete': 'حذف فيديو من المكتبة',
 };
 
 /** Filters on the log page. A section matches actions by the word before the dot. */
@@ -80,6 +91,7 @@ export const AUDIT_SECTIONS: { key: string; label: string; prefixes: string[] }[
   { key: 'content', label: 'محتوى الموقع وصوره', prefixes: ['content', 'image'] },
   { key: 'gallery', label: 'معرض الصور', prefixes: ['gallery'] },
   { key: 'forms', label: 'الاستبيانات والامتحانات', prefixes: ['form'] },
+  { key: 'library', label: 'المكتبة', prefixes: ['library'] },
   { key: 'team', label: 'الفريق', prefixes: ['admin'] },
 ];
 
@@ -143,6 +155,8 @@ const NAME_QUERY: Record<string, string> = {
   form: 'select id, title as text, kind from forms where id = any($1::bigint[])',
   form_item: 'select id, label as text from form_items where id = any($1::bigint[])',
   form_response: "select id, '' as text from form_responses where id = any($1::bigint[])",
+  library_collection: 'select id, title as text from library_collections where id = any($1::bigint[])',
+  library_item: 'select id, title as text from library_items where id = any($1::bigint[])',
 };
 
 /** A form as the log names it: امتحان «أحكام النون», or only «استبيان رضا الطلاب» when the title already starts with its kind. */
@@ -153,6 +167,9 @@ const formName = (kind: FormKind | undefined, title: string) => {
 
 /** The form a question or response entry belongs to, from its detail ({ form: 12 }). */
 const formOf = (detail: Record<string, unknown> | null) => (typeof detail?.form === 'number' && Number.isSafeInteger(detail.form) ? detail.form : null);
+
+/** The library collection a video entry belongs to, from its detail ({ collection: 3 }). */
+const collectionOf = (detail: Record<string, unknown> | null) => (typeof detail?.collection === 'number' && Number.isSafeInteger(detail.collection) ? detail.collection : null);
 
 /**
  * Current names of the courses, teachers, lessons, admins, questions and forms the entries point at, in one query per kind.
@@ -170,6 +187,8 @@ async function targetNames(db: Db, rows: Raw[]) {
     want(t.type, Number(t.ref));
     const form = formOf(r.detail);
     if (form !== null) want('form', form);
+    const collection = t.type === 'library_item' ? collectionOf(r.detail) : null;
+    if (collection !== null) want('library_collection', collection);
   }
   const names = new Map<string, string>();
   for (const [type, set] of ids) {
@@ -223,6 +242,17 @@ function describeTarget(action: string, target: string | null, detail: Record<st
       return {
         text: `${exists ? `الإجابة رقم ${ar(Number(t.ref))}` : 'إجابة محذوفة'} في ${formName}`,
         href: exists ? `/admin/forms/${form}/results?r=${t.ref}#response` : `/admin/forms/${form}/results`,
+      };
+    }
+    case 'library_collection':
+      return name ? { text: `«${name}»`, href: `/admin/library/${t.ref}` } : { text: gone('مجموعة'), href: null };
+    case 'library_item': {
+      const collection = collectionOf(detail);
+      const collectionName = collection === null ? undefined : names.get(`library_collection:${collection}`);
+      if (!collectionName) return { text: name ? `«${name}»` : 'فيديو محذوف', href: null };
+      return {
+        text: `${name ? `«${name}»` : 'فيديو محذوف'} في «${collectionName}»`,
+        href: name ? `/admin/library/${collection}#item-${t.ref}` : `/admin/library/${collection}#items`,
       };
     }
     default:

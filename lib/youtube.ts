@@ -23,4 +23,10 @@ export function youtubeId(input: string): string | null {
 }
 
 export const youtubeWatchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
-export const youtubeEmbedUrl = (id: string) => `https://www.youtube-nocookie.com/embed/${id}?rel=0`;
+export const youtubeEmbedUrl = (id: string, { autoplay = false } = {}) => `https://www.youtube-nocookie.com/embed/${id}?rel=0${autoplay ? '&autoplay=1&playsinline=1' : ''}`;
+
+/**
+ * A video's still picture on YouTube's image server, for click-to-play: the player itself loads only when the
+ * visitor presses play. `hq` is 480×360 (the 16:9 frame inside black bars), `mq` 320×180; both exist for every video.
+ */
+export const youtubeThumbUrl = (id: string, size: 'hq' | 'mq' = 'hq') => `https://i.ytimg.com/vi/${id}/${size}default.jpg`;

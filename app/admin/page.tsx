@@ -48,6 +48,7 @@ async function Overview({ searchParams }: Pick<PageProps<'/admin'>, 'searchParam
     { key: 'courses', href: '/admin/courses', icon: 'book', title: 'الدورات والأساتذة', text: 'أضف دورة أو عدّلها، افتح التسجيل أو أغلقه، رتّب الدورات، وأدر الأساتذة والدروس.', meta: `${countOf(n.courses, 'دورات', 'دورة')} · التسجيل مفتوح في ${ar(n.registrationOpen)}` },
     { key: 'content', href: '/admin/content', icon: 'edit', title: 'محتوى الموقع', text: 'نصوص الصفحة الرئيسية، شريط الإعلان، بيانات التواصل، التذييل، وصورة الواجهة.', meta: n.edits ? `نصوص معدّلة: ${ar(n.edits)}` : 'النصوص الأصلية' },
     { key: 'gallery', href: '/admin/gallery', icon: 'image', title: 'معرض الصور', text: 'أضف صور الحلقات والمحافل، استبدلها، رتّبها، أو احذفها.', meta: countOf(n.photos, 'صور', 'صورة') },
+    { key: 'library', href: '/admin/library', icon: 'play', title: 'المكتبة', text: 'مجموعات فيديو عامة يراها كل زائر، مثل الختمة المرتلة: أضف فيديو برابط يوتيوب، رتّب، انشر أو أخفِ.', meta: 'صفحة عامة: /library' },
     { key: 'form', href: '/admin/form', icon: 'list', title: 'استبيان التسجيل', text: 'الأسئلة التي يجيب عنها الطالب حين يسجّل في دورة.', meta: 'يظهر في صفحة التسجيل' },
     { key: 'forms', href: '/admin/forms', icon: 'exam', title: 'الاستبيانات والامتحانات', text: 'استبيانات وامتحانات تُرسل بروابط مشاركة.', meta: 'روابط للمشاركة' },
     { key: 'team', href: '/admin/team', icon: 'users', title: 'الفريق', text: 'أضف مشرفاً عاماً ببريده أو احذفه، وراجع آخر دخول لكل مشرف.', meta: countOf(n.admins, 'مشرفين', 'مشرف') },

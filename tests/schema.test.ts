@@ -35,10 +35,10 @@ async function course(name = 'دورة تجريبية') {
 
 test('migrations apply cleanly and are recorded', async () => {
   const rows = await db.query<{ name: string }>('select name from schema_migrations order by name');
-  assert.deepEqual(rows.map((r) => r.name), ['0001_init.sql', '0002_auth.sql', '0003_hardening.sql', '0004_admin_email_code.sql', '0005_owner_admin.sql', '0006_super_admins_gallery.sql', '0007_admin_content.sql', '0008_forms_exams.sql']);
+  assert.deepEqual(rows.map((r) => r.name), ['0001_init.sql', '0002_auth.sql', '0003_hardening.sql', '0004_admin_email_code.sql', '0005_owner_admin.sql', '0006_super_admins_gallery.sql', '0007_admin_content.sql', '0008_forms_exams.sql', '0009_library.sql']);
 });
 
-test('a database at 0006, seeded the old way, takes 0007 then 0008 on the next start, and keeps its rows', async () => {
+test('a database at 0006, seeded the old way, takes 0007, 0008 and 0009 on the next start, and keeps its rows', async () => {
   // The live site today: migrations up to 0006 recorded, courses written by the old `npm run seed`, students and requests.
   const lite = await PGlite.create('memory://');
   const wrap = (q: PGlite | Transaction, inTx: boolean): Db => ({
@@ -65,7 +65,7 @@ test('a database at 0006, seeded the old way, takes 0007 then 0008 on the next s
     await old.query('insert into registrations (student_id, course_id) values ($1, $2)', [st.id, first.id]);
     const courses = await old.query<{ id: string; name: string }>('select id, name from courses order by id');
 
-    assert.deepEqual(await migrate(old), ['0007_admin_content.sql', '0008_forms_exams.sql'], 'in name order, 0007 before 0008');
+    assert.deepEqual(await migrate(old), ['0007_admin_content.sql', '0008_forms_exams.sql', '0009_library.sql'], 'in name order, 0007 before 0008 before 0009');
     assert.deepEqual(await migrate(old), [], 'and only once');
 
     assert.deepEqual(await old.query('select id, name from courses order by id'), courses, 'same courses, same ids, nothing added');

@@ -43,3 +43,86 @@ a:focus-visible, .btn:focus-visible { outline: 3px solid var(--k); outline-offse
   .card.course { transition: transform 0.2s ease, box-shadow 0.2s ease; }
   .card.course:hover { transform: translateY(-3px); box-shadow: 0 2px 4px rgba(11, 11, 12, 0.06), 0 18px 40px rgba(11, 11, 12, 0.12); }
 }
+
+/* ---------- المكتبة: مجموعات فيديو عامة (الختمة المرتلة) ---------- */
+.phead .eye a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.lcredit { margin-top: 18px !important; font-size: 14px; color: var(--y) !important; font-weight: 600; }
+.vposter { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: var(--k); cursor: pointer; display: block; }
+.vposter img { width: 100%; height: 100%; object-fit: cover; }
+.vposter:focus-visible { outline: 3px solid var(--y); outline-offset: -6px; }
+.vplay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 76px; height: 76px; border-radius: 50%; background: var(--y); color: var(--k); display: grid; place-items: center; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); border: 2px solid var(--k); }
+.vplay svg { width: 34px; height: 34px; fill: currentColor; }
+.lplayer { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); overflow: hidden; }
+.lplayer .vid { border-radius: 0; }
+.lpinfo { padding: 24px 26px; display: flex; flex-direction: column; gap: 18px; justify-content: space-between; min-width: 0; }
+.lpt { display: grid; gap: 8px; }
+.lpt .eye { margin: 0; }
+.lpt h2 { font-size: 28px; }
+.credit { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--mute); line-height: 1.6; }
+.credit svg { margin-top: 3px; color: var(--ink); }
+.lpacts { display: flex; gap: 8px; flex-wrap: wrap; }
+.lpacts .btn:disabled { opacity: 0.4; cursor: default; }
+.lparts { margin-top: 44px; }
+.lgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.lcard { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--sh); min-width: 0; }
+.lcard.on { border-color: var(--k); box-shadow: 0 0 0 2px var(--y), var(--sh); }
+.lpick { display: block; flex: 1; }
+.lthumb { position: relative; display: block; aspect-ratio: 16 / 9; background: var(--k) var(--pat); }
+.lthumb img { width: 100%; height: 100%; object-fit: cover; }
+.lno { position: absolute; top: 8px; inset-inline-start: 8px; min-width: 30px; height: 26px; padding: 0 8px; border-radius: 8px; background: var(--y); color: var(--k); font-weight: 700; font-size: 14px; display: grid; place-items: center; border: 1.5px solid var(--k); }
+.lnow { position: absolute; bottom: 8px; inset-inline-start: 8px; background: var(--k); color: var(--y); font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
+.lname { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px 4px; line-height: 1.45; }
+.lname b { font-size: 14.5px; }
+.lyt { display: block; padding: 2px 12px 10px; font-size: 12.5px; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
+.lcard.soon { box-shadow: none; background: #fbfaf3; border-style: dashed; }
+.lcard.soon .lthumb { display: grid; place-items: center; opacity: 0.85; }
+.lcard.soon .lno { position: static; min-width: 46px; height: 38px; font-size: 18px; background: transparent; color: var(--y); border-color: rgba(255, 250, 0, 0.5); }
+.lcard.soon .lname { padding-bottom: 12px; color: var(--mute); }
+.lcard.soon .lname b { font-weight: 600; }
+.lnote { margin-top: 24px; font-size: 13.5px; }
+.lnote a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.lcols { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+.lcol { display: grid; overflow: hidden; height: 100%; }
+.lcover { position: relative; display: block; aspect-ratio: 16 / 9; background: var(--k) var(--pat); overflow: hidden; }
+.lcover img { width: 100%; height: 100%; object-fit: cover; }
+.lcol-t { display: grid; gap: 8px; padding: 20px 22px 22px; justify-items: start; }
+.lcol-t b { font-size: 22px; line-height: 1.35; }
+.lcol-t > span:not(.tag):not(.go) { color: #3b3a35; }
+.lcol-t small { color: var(--mute); font-size: 13px; }
+.lcol-t .go { display: inline-flex; gap: 6px; align-items: center; font-weight: 700; margin-top: 4px; text-decoration: underline; text-underline-offset: 3px; }
+/* The still picture keeps 16:9 so YouTube's black bars stay cropped; it sits inside the card like a framed screen. */
+.hlib { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 8px; padding: 16px; align-items: center; }
+.hlib .lcover { border-radius: 14px; }
+.hlib-t { padding: 18px 22px; display: grid; gap: 12px; align-content: center; }
+.hlib-t .eye { margin: 0; }
+.hlib-t p:not(.eye) { color: #3b3a35; }
+.hlib-m { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.hlib-m small { color: var(--mute); font-size: 13px; }
+.hlib-t .acts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+@media (max-width: 1100px) { .lgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .lplayer { grid-template-columns: 1fr; }
+  .lpinfo { padding: 16px 18px 18px; gap: 14px; }
+  .lpt h2 { font-size: 22px; }
+  .lpacts .btn { flex: 1 1 auto; }
+  .lparts { margin-top: 32px; }
+  .lgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .lcols { grid-template-columns: 1fr; gap: 16px; }
+  .hlib { grid-template-columns: 1fr; padding: 0; gap: 0; overflow: hidden; }
+  .hlib .lcover { border-radius: 0; }
+  .hlib-t { padding: 20px 20px 22px; }
+  .vplay { width: 62px; height: 62px; }
+  .vplay svg { width: 28px; height: 28px; }
+}
+@media (max-width: 600px) {
+  .lgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .lname { padding: 8px 10px 2px; }
+  .lname b { font-size: 13.5px; }
+  .lyt { padding: 2px 10px 9px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lcard { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+  .lcard:not(.soon):hover { transform: translateY(-2px); }
+  .vposter:hover .vplay, .lcover:hover .vplay { transform: translate(-50%, -50%) scale(1.06); }
+  .vplay { transition: transform 0.15s ease; }
+}

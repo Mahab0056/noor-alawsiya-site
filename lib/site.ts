@@ -7,6 +7,7 @@ import { contactOf, DEFAULT_CONTENT } from './content-schema';
 import { listCourses, listTeachers, recordCourses, recordTeachers } from './courses';
 import { getDb } from './db';
 import { orFallback } from './fallback';
+import { listCollections } from './library';
 import { listSiteImages, type SiteImage } from './site-images';
 
 /**
@@ -38,6 +39,12 @@ export const loadTeachers = cache(async () => {
 export const loadSiteImages = cache(async () => {
   await connection();
   return orFallback('the site pictures', async () => listSiteImages(await getDb()), (): Record<string, SiteImage> => ({}));
+});
+
+/** The published library collections (/library and the home page). With the database out of reach, none: the section hides. */
+export const loadLibrary = cache(async () => {
+  await connection();
+  return orFallback('the library', async () => listCollections(await getDb(), { publicOnly: true }), () => []);
 });
 
 /** The year of the newest course, in Arabic-Indic digits, for the «جديد» tag. */

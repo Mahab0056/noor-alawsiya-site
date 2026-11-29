@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { CourseCard, TeacherGrid } from '@/components/Cards';
 import { HomeGallery } from '@/components/HomeGallery';
+import { HomeLibrary } from '@/components/HomeLibrary';
 import { Icon } from '@/components/Icon';
 import { SiteFooter, SiteHeader } from '@/components/SiteChrome';
 import { contactOf, IMAGE_SLOTS, paragraphs, stepsOf, timelineOf } from '@/lib/content-schema';
@@ -193,6 +194,10 @@ async function HomeBody() {
           </p>
         </div>
       </section>
+
+      <Suspense fallback={null}>
+        <HomeLibrary />
+      </Suspense>
 
       <section className="sec dark">
         <div className="wrap">
