@@ -7,11 +7,12 @@ import { Logo } from './Logo';
 
 export { Logo };
 
-type NavKey = 'home' | 'courses' | 'privacy';
+type NavKey = 'home' | 'courses' | 'library' | 'privacy';
 
 const NAV: { key: NavKey; href: string; label: string }[] = [
   { key: 'home', href: '/', label: 'الرئيسية' },
   { key: 'courses', href: '/courses', label: 'الدورات والأساتذة' },
+  { key: 'library', href: '/library', label: 'المكتبة' },
 ];
 
 const EXT = { target: '_blank', rel: 'noopener noreferrer' } as const;
@@ -116,6 +117,7 @@ function SchoolLinks() {
       <h4>المدرسة</h4>
       <Link href="/">الرئيسية</Link>
       <Link href="/courses">الدورات والأساتذة</Link>
+      <Link href="/library">المكتبة</Link>
       <Link href="/register">التسجيل</Link>
       <Link href="/login">دخول الطلاب</Link>
       <Link href="/privacy">سياسة الخصوصية</Link>

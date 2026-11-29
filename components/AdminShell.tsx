@@ -9,7 +9,7 @@ import type { IconName } from '@/lib/icons';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 
-export type AdminSection = 'home' | 'requests' | 'form' | 'courses' | 'content' | 'gallery' | 'forms' | 'team' | 'log';
+export type AdminSection = 'home' | 'requests' | 'form' | 'courses' | 'content' | 'gallery' | 'library' | 'forms' | 'team' | 'log';
 
 /** Every area of the panel, in the order the side menu shows them. Every admin («مشرف عام») can open all of them. */
 export const ADMIN_SECTIONS: { key: AdminSection; href: string; label: string; icon: IconName }[] = [
@@ -19,6 +19,7 @@ export const ADMIN_SECTIONS: { key: AdminSection; href: string; label: string; i
   { key: 'courses', href: '/admin/courses', label: 'الدورات', icon: 'book' },
   { key: 'content', href: '/admin/content', label: 'محتوى الموقع', icon: 'edit' },
   { key: 'gallery', href: '/admin/gallery', label: 'الصور', icon: 'image' },
+  { key: 'library', href: '/admin/library', label: 'المكتبة', icon: 'play' },
   { key: 'forms', href: '/admin/forms', label: 'الاستبيانات والامتحانات', icon: 'exam' },
   { key: 'team', href: '/admin/team', label: 'الفريق', icon: 'users' },
   { key: 'log', href: '/admin/log', label: 'سجل العمليات', icon: 'clock' },
